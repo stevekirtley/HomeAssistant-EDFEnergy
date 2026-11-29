@@ -480,6 +480,12 @@
       background: var(--divider-color, #e0e0e0); color: var(--secondary-text-color);
       white-space: nowrap;
     }
+    .pill-upcoming {
+      font-size: 0.72em; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.04em; padding: 2px 7px; border-radius: 10px;
+      background: var(--label-badge-blue, var(--primary-color, #03a9f4)); color: #fff;
+      white-space: nowrap;
+    }
 
     /* ── Money, statements, ledger, referrals ── */
     /* ── Power Perks Predictor ── */
@@ -1931,14 +1937,17 @@
 
     _renderAgreement(agreement) {
       const live = agreement.is_active === true;
+      const upcoming = !live && agreement.is_upcoming === true;
       // EDF only give us the codes here, not the name they market the tariff under. The
       // product code is the closest thing to a readable name, so it leads and the full
       // tariff code sits underneath for anyone matching it against a bill.
+      const pill = live ? 'pill-live' : upcoming ? 'pill-upcoming' : 'pill-past';
+      const label = live ? 'Live' : upcoming ? 'Upcoming' : 'Ended';
       return `
-        <div class="agreement${live ? '' : ' past'}">
+        <div class="agreement${live || upcoming ? '' : ' past'}">
           <div class="agreement-head">
             <div class="name">${esc(agreement.product_code || agreement.tariff_code || 'Unknown tariff')}</div>
-            <span class="${live ? 'pill-live' : 'pill-past'}">${live ? 'Live' : 'Ended'}</span>
+            <span class="${pill}">${label}</span>
           </div>
           <div class="kv"><span class="k">Tariff code</span><span class="v">${esc(agreement.tariff_code || '—')}</span></div>
           <div class="kv"><span class="k">Valid</span><span class="v">${esc(formatDateOnly(agreement.start) || '—')} – ${agreement.end ? esc(formatDateOnly(agreement.end)) : 'open ended'}</span></div>
@@ -1950,7 +1959,10 @@
       const label = isGas ? 'Gas' : (point.is_export ? 'Electricity — Export' : 'Electricity — Import');
       const agreements = point.agreements || [];
       const current = agreements.filter(a => a.is_active === true);
-      const past = agreements.filter(a => a.is_active !== true);
+      // A scheduled tariff change arrives as an agreement that hasn't started yet. It
+      // gets its own section so it doesn't read as something that has already ended.
+      const upcoming = agreements.filter(a => a.is_active !== true && a.is_upcoming === true);
+      const past = agreements.filter(a => a.is_active !== true && a.is_upcoming !== true);
 
       return `
         <div class="card">
@@ -1966,6 +1978,10 @@
           </div>
           <div style="padding:0 16px 12px">
             ${current.length ? current.map(a => this._renderAgreement(a)).join('') : '<div class="empty">No agreement in force.</div>'}
+            ${upcoming.length ? `
+              <div class="section-title" style="padding-left:0;margin-top:10px">Upcoming</div>
+              ${upcoming.map(a => this._renderAgreement(a)).join('')}
+            ` : ''}
             ${past.length ? `
               <div class="section-title" style="padding-left:0;margin-top:10px">Previous</div>
               ${past.map(a => this._renderAgreement(a)).join('')}

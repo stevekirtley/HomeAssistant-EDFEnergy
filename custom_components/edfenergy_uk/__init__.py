@@ -12,7 +12,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.components.recorder import get_instance
-from homeassistant.util.dt import (utcnow, now, as_local, parse_datetime)
+from homeassistant.util.dt import (utcnow, now, as_local, as_utc, parse_datetime)
 from homeassistant.util import dt as dt_util
 from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP
@@ -315,17 +315,22 @@ def _agreements_for_panel(agreements, current):
   """Agreements newest first, each flagged with whether it is the one in force.
 
   The account query already asks for inactive agreements, so this is the whole tariff
-  history - nothing extra is fetched to build it.
+  history - nothing extra is fetched to build it. A scheduled switch shows up here too,
+  as an agreement whose start is still ahead of us, so it carries its own flag rather
+  than being lumped in with the ended ones.
   """
   active = get_active_tariff(current, agreements)
   out = []
   for agreement in sorted(agreements, key=lambda a: a.get("start") or "", reverse=True):
+    start = agreement.get("start")
+    starts_at = as_utc(parse_datetime(start)) if start else None
     out.append({
-      "start": agreement.get("start"),
+      "start": start,
       "end": agreement.get("end"),
       "tariff_code": agreement.get("tariff_code"),
       "product_code": agreement.get("product_code"),
       "is_active": active is not None and agreement.get("tariff_code") == active.code,
+      "is_upcoming": starts_at is not None and starts_at > current,
     })
   return out
 

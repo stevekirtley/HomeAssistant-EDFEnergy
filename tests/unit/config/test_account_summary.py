@@ -21,6 +21,8 @@ OLDER = {"start": "2025-01-01T00:00:00+00:00", "end": "2026-09-14T00:00:00+01:00
          "tariff_code": "E-1R-EDF_SIMPLY_FIXED_2YR-B", "product_code": "EDF_SIMPLY_FIXED_2YR"}
 OLDEST = {"start": "2024-01-01T00:00:00+00:00", "end": "2025-01-01T00:00:00+00:00",
           "tariff_code": "E-1R-EDF_STANDARD-B", "product_code": "EDF_STANDARD"}
+UPCOMING = {"start": "2026-11-30T00:00:00+00:00", "end": "2027-11-30T00:00:00+00:00",
+            "tariff_code": "E-1R-EDF_EV_FIX_GOELEC_12M_V3_HH-G", "product_code": "EDF_EV_FIX_GOELEC_12M_V3_HH"}
 
 class StubResult:
   def __init__(self, account):
@@ -102,6 +104,31 @@ async def test_when_nothing_is_in_force_then_nothing_is_marked_live():
 
   # Assert
   assert all(a["is_active"] == False for a in result)
+
+@pytest.mark.asyncio
+async def test_a_scheduled_switch_is_marked_upcoming_not_ended():
+  """Issue 60: a tariff that hasn't started yet was filed under Previous as Ended."""
+  # Act
+  result = _agreements_for_panel([OLDER, CURRENT, UPCOMING], NOW)
+
+  # Assert
+  by_code = {a["product_code"]: a for a in result}
+  assert by_code["EDF_EV_FIX_GOELEC_12M_V3_HH"]["is_upcoming"] == True
+  assert by_code["EDF_EV_FIX_GOELEC_12M_V3_HH"]["is_active"] == False
+  assert by_code["EDF_EV_FIX_GOELEC_18M_HH"]["is_active"] == True
+  assert by_code["EDF_EV_FIX_GOELEC_18M_HH"]["is_upcoming"] == False
+  assert by_code["EDF_SIMPLY_FIXED_2YR"]["is_upcoming"] == False
+
+@pytest.mark.asyncio
+async def test_once_a_scheduled_switch_has_started_it_is_live():
+  # Act
+  result = _agreements_for_panel([CURRENT, UPCOMING], datetime(2026, 12, 1, tzinfo=timezone.utc))
+
+  # Assert
+  by_code = {a["product_code"]: a for a in result}
+  assert by_code["EDF_EV_FIX_GOELEC_12M_V3_HH"]["is_active"] == True
+  assert by_code["EDF_EV_FIX_GOELEC_12M_V3_HH"]["is_upcoming"] == False
+  assert by_code["EDF_EV_FIX_GOELEC_18M_HH"]["is_active"] == False
 
 @pytest.mark.asyncio
 async def test_agreements_with_no_history_are_fine():
