@@ -1,3 +1,18 @@
+## [21.1.0](https://github.com/stevekirtley/HomeAssistant-EDFEnergy/releases/tag/21.1.0) (2026-11-30)
+
+
+### Features
+
+* EDF's Christmas free hours can be booked and moved from Home Assistant. The eight free hours are one of four fixed slots on Christmas Day or Boxing Day, and the slot you hold appears in the free electricity calendar, the session sensors and the session events like any other free electricity, so automations built on those pick it up without change. Move the slot in the app and the calendar follows within the hour.
+* A Free Energy Event sensor lists the slots on offer and which one is booked, and the new `book_free_energy_event` action books or moves it by slot id or by date and start time.
+* The Perks tab's free hours card shows the event alongside the Flextras hours, with the same pick-and-save booking.
+* The show-support card at the foot of the overview now takes its links from a file in the repository, fetched when the panel opens and cached for a few hours, so a changed referral reaches you without a release. The list shipped in the panel is the fallback.
+
+
+### Bug Fixes
+
+* A tariff change you have scheduled is shown as Upcoming on the Account tab rather than filed under Previous as Ended ([#60](https://github.com/stevekirtley/HomeAssistant-EDFEnergy/issues/60)). The switch itself always worked; only the label was wrong.
+
 ## [21.0.0](https://github.com/stevekirtley/HomeAssistant-EDFEnergy/releases/tag/21.0.0) (2026-11-02)
 
 
