@@ -1742,8 +1742,13 @@ class EDFEnergyApiClient:
     results.sort(key=self.__get_interval_end)
     return results
 
-  async def async_get_electricity_consumption(self, mpan: str, serial_number: str, period_from: datetime | None = None, period_to: datetime | None = None, page_size: int | None = None, is_export: bool = False):
-    """Get the current electricity consumption"""
+  async def async_get_electricity_consumption(self, mpan: str, serial_number: str, period_from: datetime | None = None, period_to: datetime | None = None, page_size: int | None = None, is_export: bool = False, meter_active_from: datetime | None = None, meter_active_to: datetime | None = None):
+    """Get the current electricity consumption
+
+    meter_active_from/meter_active_to bound the meter point fallback to the time this meter
+    was the one fitted. Those readings carry no serial number, so without the bounds every
+    meter ever listed on the point is handed the same readings (issue #62).
+    """
 
     try:
       request_context = "electricity-consumption"
@@ -1796,6 +1801,14 @@ class EDFEnergyApiClient:
             return results if rest_answered else None
           fallback_to = now()
           fallback_from = fallback_to - timedelta(days=MEASUREMENT_FALLBACK_DAYS)
+
+        if meter_active_from is not None and fallback_from < meter_active_from:
+          fallback_from = meter_active_from
+        if meter_active_to is not None and fallback_to > meter_active_to:
+          fallback_to = meter_active_to
+        if fallback_from >= fallback_to:
+          # The meter wasn't fitted at any point in the window, so it recorded nothing in it.
+          return results
 
         measurements = await self.async_get_electricity_measurements(mpan, fallback_from, fallback_to, is_export)
         if measurements:

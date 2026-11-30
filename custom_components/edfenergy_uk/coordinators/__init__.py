@@ -12,6 +12,7 @@ from homeassistant.helpers import issue_registry as ir
 from ..utils import (
   Tariff,
   get_active_tariff,
+  get_local_day_start,
   private_rates_to_target_timeframe_data
 )
 from ..utils.rate_information import get_min_max_average_rates
@@ -132,6 +133,66 @@ def get_electricity_meter_tariff(current: datetime, account_info, target_mpan: s
           return active_tariff
            
   return None
+
+def is_meter_in_account(account_info, target_mpxn: str, target_serial_number: str, is_electricity: bool) -> bool:
+  """Whether EDF still list this meter against the account.
+
+  EDF drop a meter from the account once it has been taken out, but the coordinators set up
+  for it keep running until the integration is reloaded (issue #62).
+  """
+  if account_info is None:
+    return False
+
+  points_key = "electricity_meter_points" if is_electricity else "gas_meter_points"
+  identifier_key = "mpan" if is_electricity else "mprn"
+  for point in account_info.get(points_key) or []:
+    if point.get(identifier_key) != target_mpxn:
+      continue
+    for meter in point.get("meters") or []:
+      if meter.get("serial_number") == target_serial_number:
+        return True
+
+  return False
+
+def get_electricity_meter_active_window(account_info, target_mpan: str, target_serial_number: str) -> tuple[datetime | None, datetime | None]:
+  """When this meter was the one on its meter point, as UTC datetimes, either end None if open.
+
+  Readings taken by meter point rather than by meter carry no serial number, so after a meter
+  exchange both the old and the new meter would be handed the same readings (issue #62). The
+  old meter stops where the next one on the point starts, or the day after its activeTo if
+  EDF give one and no successor is listed.
+  """
+  if account_info is None:
+    return (None, None)
+
+  for point in account_info.get("electricity_meter_points") or []:
+    if point.get("mpan") != target_mpan:
+      continue
+
+    meters = point.get("meters") or []
+    target = next((m for m in meters if m.get("serial_number") == target_serial_number), None)
+    if target is None:
+      continue
+
+    active_from = target.get("active_from")
+    start = get_local_day_start(active_from) if active_from is not None else None
+
+    end = None
+    if target.get("active_to") is not None:
+      end = get_local_day_start(target["active_to"] + timedelta(days=1))
+
+    if active_from is not None:
+      for meter in meters:
+        other_from = meter.get("active_from")
+        if meter is target or other_from is None or other_from <= active_from:
+          continue
+        successor_start = get_local_day_start(other_from)
+        if end is None or successor_start < end:
+          end = successor_start
+
+    return (start, end)
+
+  return (None, None)
 
 def get_gas_meter_tariff(current: datetime, account_info, target_mprn: str, target_serial_number: str):
   if len(account_info["gas_meter_points"]) > 0:

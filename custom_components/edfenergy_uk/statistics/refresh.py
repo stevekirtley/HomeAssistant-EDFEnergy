@@ -23,7 +23,7 @@ from .cost import (async_import_external_statistics_from_cost,
                   get_gas_cost_statistic_name, get_gas_cost_statistic_unique_id)
 from ..electricity import calculate_electricity_consumption_and_cost
 from ..gas import calculate_gas_consumption_and_cost
-from ..coordinators import get_electricity_meter_tariff, get_gas_meter_tariff
+from ..coordinators import get_electricity_meter_active_window, get_electricity_meter_tariff, get_gas_meter_tariff
 from ..utils import get_local_day_start
 
 async def async_refresh_previous_electricity_consumption_data(
@@ -65,6 +65,7 @@ async def async_refresh_previous_electricity_consumption_data(
   day = date.fromisoformat(trimmed_date)
   period_from = get_local_day_start(day)
 
+  meter_active_from, meter_active_to = get_electricity_meter_active_window(account_info, mpan, serial_number)
   previous_consumption_result = None
   previous_cost_result= None
   while period_from < now():
@@ -80,7 +81,7 @@ async def async_refresh_previous_electricity_consumption_data(
       )
       return
 
-    consumption_data = await client.async_get_electricity_consumption(mpan, serial_number, period_from, period_to, is_export=is_export)
+    consumption_data = await client.async_get_electricity_consumption(mpan, serial_number, period_from, period_to, is_export=is_export, meter_active_from=meter_active_from, meter_active_to=meter_active_to)
     rates = await client.async_get_electricity_rates(tariff.product, tariff.code, is_smart_meter, period_from, period_to)
 
     # Needed for the cost-including-standing-charge statistic only, so a day EDF cannot

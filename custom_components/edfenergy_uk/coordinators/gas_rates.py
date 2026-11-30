@@ -23,7 +23,7 @@ from ..const import (
 
 from ..api_client import ApiException, EDFEnergyApiClient
 from ..utils import Tariff, private_rates_to_public_rates
-from . import BaseCoordinatorResult, clear_rates_empty, combine_rates, get_gas_meter_tariff, raise_rate_events, raise_rates_empty
+from . import BaseCoordinatorResult, clear_rates_empty, combine_rates, get_gas_meter_tariff, is_meter_in_account, raise_rate_events, raise_rates_empty
 from ..utils.repairs import safe_repair_key
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,7 +54,12 @@ async def async_refresh_gas_rates_data(
 
     tariff = get_gas_meter_tariff(current, account_info, target_mprn, target_serial_number)
     if tariff is None:
-      if raise_no_active_rate is not None:
+      if is_meter_in_account(account_info, target_mprn, target_serial_number, False) == False:
+        # The meter has been taken off the account and meter_removed already says so. A
+        # second repair telling them the same meter has no tariff only confuses (issue #62).
+        if remove_no_active_rate is not None:
+          await remove_no_active_rate()
+      elif raise_no_active_rate is not None:
         await raise_no_active_rate()
       return None
     elif remove_no_active_rate is not None:

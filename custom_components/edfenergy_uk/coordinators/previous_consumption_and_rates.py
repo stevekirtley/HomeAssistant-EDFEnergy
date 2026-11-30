@@ -31,11 +31,13 @@ from ..utils import Tariff, get_expected_slots_in_day, private_rates_to_public_r
 
 from ..intelligent import adjust_intelligent_rates, is_intelligent_product
 from ..coordinators.intelligent_dispatches import IntelligentDispatchesCoordinatorResult
-from . import BaseCoordinatorResult, get_electricity_meter_tariff, get_gas_meter_tariff
+from . import BaseCoordinatorResult, get_electricity_meter_active_window, get_electricity_meter_tariff, get_gas_meter_tariff, is_meter_in_account
 from ..utils.rate_information import get_min_max_average_rates
 from ..coordinators.intelligent_device import IntelligentDeviceCoordinatorResult
 
 _LOGGER = logging.getLogger(__name__)
+
+_REMOVED_METERS_LOGGED: set[tuple[str, str]] = set()
 
 def __get_interval_end(item):
     return (item["end"].timestamp(), item["end"].fold)
@@ -127,6 +129,16 @@ async def async_fetch_consumption_and_rates(
   if (account_info is None):
     return previous_data
 
+  if is_meter_in_account(account_info, identifier, serial_number, is_electricity) == False:
+    # EDF have taken the meter off the account (a meter exchange, issue #62). The meter_removed
+    # repair already says so, and asking for its readings again every minute until a reload
+    # only fills the log with tariff errors.
+    key = (identifier, serial_number)
+    if key not in _REMOVED_METERS_LOGGED:
+      _REMOVED_METERS_LOGGED.add(key)
+      _LOGGER.info(f"{'Electricity' if is_electricity else 'Gas'} meter {identifier}/{serial_number} is no longer on your account, so its previous consumption won't be refreshed. Reload the integration to remove it.")
+    return previous_data
+
   _LOGGER.debug(f"{'electricity' if is_electricity else 'gas'} {identifier}/{serial_number}: next_refresh: {previous_data.next_refresh if previous_data is not None else None}; ")
   if (previous_data == None or
       current >= previous_data.next_refresh):
@@ -136,7 +148,8 @@ async def async_fetch_consumption_and_rates(
 
     try:
       if (is_electricity == True):
-        consumption_data = await client.async_get_electricity_consumption(identifier, serial_number, page_size=CONSUMPTION_PAGE_SIZE, is_export=is_export)
+        meter_active_from, meter_active_to = get_electricity_meter_active_window(account_info, identifier, serial_number)
+        consumption_data = await client.async_get_electricity_consumption(identifier, serial_number, page_size=CONSUMPTION_PAGE_SIZE, is_export=is_export, meter_active_from=meter_active_from, meter_active_to=meter_active_to)
         latest_consumption_timestamp = get_latest_consumption_timestamp(consumption_data, latest_consumption_timestamp)
         consumption_data = get_latest_day(consumption_data)
 

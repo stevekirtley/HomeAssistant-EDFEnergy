@@ -31,7 +31,7 @@ from ..const import (
 from ..api_client import ApiException, EDFEnergyApiClient
 from ..coordinators.intelligent_dispatches import IntelligentDispatchesCoordinatorResult
 from ..utils import Tariff, private_rates_to_public_rates
-from . import BaseCoordinatorResult, clear_rates_empty, combine_rates, get_electricity_meter_tariff, raise_rate_events, raise_rates_empty
+from . import BaseCoordinatorResult, clear_rates_empty, combine_rates, get_electricity_meter_tariff, is_meter_in_account, raise_rate_events, raise_rates_empty
 from ..intelligent import adjust_intelligent_rates, is_intelligent_product
 from ..utils.rate_information import get_unique_rates, has_peak_rates
 from ..utils.tariff_cache import async_save_cached_tariff_total_unique_rates
@@ -78,7 +78,12 @@ async def async_refresh_electricity_rates_data(
 
     tariff = get_electricity_meter_tariff(current, account_info, target_mpan, target_serial_number) if tariff_override is None else tariff_override
     if tariff is None:
-      if raise_no_active_rate is not None:
+      if is_meter_in_account(account_info, target_mpan, target_serial_number, True) == False:
+        # The meter has been taken off the account and meter_removed already says so. A
+        # second repair telling them the same meter has no tariff only confuses (issue #62).
+        if remove_no_active_rate is not None:
+          await remove_no_active_rate()
+      elif raise_no_active_rate is not None:
         await raise_no_active_rate()
       return None
     elif remove_no_active_rate is not None:
