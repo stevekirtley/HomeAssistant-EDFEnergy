@@ -1,5 +1,5 @@
 {
-  "_comment": "The 'show support' card at the foot of the Home Assistant panel. Edit this file and commit: installs fetch it when the panel opens (cached for six hours), so a change reaches people without a release. Only http(s) links are shown. 'title', 'text' and 'alert' are optional; '{code}' in the alert text is replaced by the styled code. See custom_components/edfenergy_uk/support.py.",
+  "_comment": "The 'show support' card at the foot of the Home Assistant panel. Edit this file and commit: installs fetch it when the panel opens (checked once a day), so a change reaches people without a release. Only http(s) links are shown. 'title', 'text' and 'alert' are optional; '{code}' in the alert text is replaced by the styled code. See custom_components/edfenergy_uk/support.py.",
   "version": 1,
   "title": "Show support for ongoing development",
   "text": "All optional, and none of it changes how the integration works. The referral links pay me if you sign up, and most of them pay you too.",

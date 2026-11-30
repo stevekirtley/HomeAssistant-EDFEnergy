@@ -309,7 +309,7 @@ def websocket_notices(hass, connection, msg):
 async def websocket_support_links(hass, connection, msg):
   """The "show support" card's links, from the repository rather than the panel.
 
-  Fetched only because somebody opened the panel, and cached for hours. The panel has its
+  Fetched only because somebody opened the panel, and cached for a day. The panel has its
   own list to fall back on, so an error here is answered with nothing rather than failed.
   """
   try:

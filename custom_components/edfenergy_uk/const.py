@@ -154,7 +154,7 @@ REFRESH_RATE_IN_MINUTES_FREE_ENERGY_EVENTS = 60
 # without a release. Fetched only when the panel is opened, and then cached.
 DATA_SUPPORT_LINKS = "SUPPORT_LINKS"
 SUPPORT_LINKS_URL = "https://raw.githubusercontent.com/stevekirtley/HomeAssistant-EDFEnergy/develop/support.json"
-SUPPORT_LINKS_CACHE_MINUTES = 360
+SUPPORT_LINKS_CACHE_MINUTES = 1440
 
 DATA_BILLING = "BILLING_{}"
 DATA_BILLING_COORDINATOR = "BILLING_COORDINATOR_{}"

@@ -6,8 +6,8 @@ of the repository - outside the packaged integration, so editing it is a commit 
 nothing more - and the panel asks for them here. What ships in the panel is the fallback
 for an install that cannot reach GitHub, or an older file it cannot read.
 
-Fetched only when the panel is opened, never in the background, and then held for a few
-hours: an install whose owner never opens the panel never contacts GitHub for this. The
+Fetched only when the panel is opened, never in the background, and then held for a
+day: an install whose owner never opens the panel never contacts GitHub for this. The
 file is ours, but it is still read defensively - every field is checked, only http(s)
 links are kept, and anything surprising is dropped rather than shown.
 
@@ -125,7 +125,7 @@ async def async_get_support_links(hass, current=None, fetch=None) -> dict | None
   """The cached links, refetched when older than the cache window.
 
   A cache miss is the only thing that reaches GitHub, so opening the panel repeatedly
-  costs one request every few hours at most. Only a file that parsed is cached, so a
+  costs one request a day at most. Only a file that parsed is cached, so a
   blip does not stick around pretending the file is gone - though a failed fetch is also
   remembered briefly, so a GitHub outage is not retried on every render.
   """
