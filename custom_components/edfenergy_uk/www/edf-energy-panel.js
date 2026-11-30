@@ -183,7 +183,7 @@
   const DISPATCH_LABEL  = { completed: 'Completed', active: 'Active',    planned: 'Planned',   cancelled: 'Cancelled' };
 
   // Friendly labels for free electricity session sources (Sunday Saver has its own dedicated card).
-  const FREE_SESSION_SOURCE_LABEL = { football: 'World Cup', football_et: 'World Cup (extra time)', power_perks: 'Power Perks', flextras_hours: 'Flextras free hours' };
+  const FREE_SESSION_SOURCE_LABEL = { football: 'World Cup', football_et: 'World Cup (extra time)', power_perks: 'Power Perks', flextras_hours: 'Flextras free hours', free_energy_event: 'Free energy event' };
   function freeSessionSourceLabel(source) {
     if (FREE_SESSION_SOURCE_LABEL[source]) return FREE_SESSION_SOURCE_LABEL[source];
     if (!source) return 'Free electricity';
@@ -641,6 +641,12 @@
       this._flexBusy = false;
       this._flexLoading = false;
       this._flexConfirmCancel = false;
+      // Free energy events (the Christmas free hours). One slot per event, so the
+      // selection is a single slot id rather than a set.
+      this._fee = null;           // { active, available, events } from the backend
+      this._feeSel = null;        // slot id picked but not yet saved
+      this._feeBusy = false;
+      this._feeLoading = false;
       // Held in state rather than appended once, because a render replaces the whole
       // shadow root - see _toast.
       this._toastMsg = null;
@@ -673,6 +679,10 @@
       this._referrals = null;
       this._referralsLoading = false;
       this._referralsError = null;
+      // The support card's links, from support.json in the repository. null until asked
+      // for; the panel's own list draws until then, and for good if the file is unreachable.
+      this._support = null;
+      this._supportLoading = false;
       this._notices = null;
       this._noticesLoading = false;
       this._tabsToggleBusy = false;
@@ -1257,13 +1267,40 @@
         </div>`;
     }
 
-    // ── Flextras free hours card ───────────────────────────────────────────────
-    // The hours earned through Flextras are spent on weekend slots of the customer's
-    // choosing. EDF's booking call replaces the whole set at once, so the selection here
-    // is always the complete desired booking rather than a delta, and Save sends it as
-    // such. That mirrors the API exactly and makes moving an hour the same action as
-    // booking one.
-    _renderFlextrasHoursCard() {
+    // ── Your free hours card ───────────────────────────────────────────────────
+    // One card for every kind of free hours the customer can book: the hours earned
+    // through Flextras, spent on weekend slots of their choosing, and any one-off free
+    // energy event such as the Christmas free hours. Two schemes, one place to book.
+    _renderFreeHoursCard() {
+      const event = this._freeEnergyEventSection();
+      // The "nothing to spend" note is only worth the space when there is nothing else
+      // to show; with an event on offer the card has a reason to exist without it.
+      const flex = this._flexResting() && event ? '' : this._flextrasHoursSection();
+      if (!flex && !event) return '';
+      return `
+        <div class="card">
+          <div class="section-title">&#x23F1;&#xFE0F; Your free hours</div>
+          ${flex}
+          ${flex && event ? `<div style="border-top:1px solid var(--divider-color, #ececec);margin:4px 16px 0"></div>` : ''}
+          ${event}
+        </div>`;
+    }
+
+    // Nothing booked and nothing to spend: the ordinary resting state for anyone on a
+    // time-of-use tariff, since Weekend Saver, which earns the hours, is for non-time-of-use
+    // tariffs only.
+    _flexResting() {
+      const flex = this._flex;
+      if (!flex) return false;
+      const booked = flex.booked || [];
+      return flex.remaining_hours != null && booked.length + flex.remaining_hours === 0 && !booked.length;
+    }
+
+    // The Flextras hours part of the card. EDF's booking call replaces the whole set at
+    // once, so the selection here is always the complete desired booking rather than a
+    // delta, and Save sends it as such. That mirrors the API exactly and makes moving an
+    // hour the same action as booking one.
+    _flextrasHoursSection() {
       const flex = this._flex;
       if (!flex) return '';
       const days = (flex.days || []).filter(d => d.available);
@@ -1279,18 +1316,13 @@
       const chosen = sel.size;
       const dirty = this._flexDirty();
 
-      // Nothing booked and nothing to spend is the ordinary resting state for anyone on a
-      // time-of-use tariff: Weekend Saver, which earns the hours, is for non-time-of-use
-      // tariffs only. Showing a grid of hours that cannot be clicked would read as broken,
-      // so say why instead.
-      if (allowanceKnown && allowance === 0 && !booked.length) {
+      // Showing a grid of hours that cannot be clicked would read as broken, so say why
+      // instead.
+      if (this._flexResting()) {
         return `
-          <div class="card">
-            <div class="section-title">&#x23F1;&#xFE0F; Your free hours</div>
-            <div class="section-info">
-              No free hours to spend at the moment. When Flextras awards you some, book
-              them here for any Saturday or Sunday between 12am and 3pm.
-            </div>
+          <div class="section-info">
+            No free hours to spend at the moment. When Flextras awards you some, book
+            them here for any Saturday or Sunday between 12am and 3pm.
           </div>`;
       }
 
@@ -1402,8 +1434,6 @@
         : '';
 
       return `
-        <div class="card">
-          <div class="section-title">&#x23F1;&#xFE0F; Your free hours</div>
           <div class="section-info">
             Pick the hours you want your earned free electricity on. Whole hours, as many
             days as you like, and you can change your mind until 11:59pm on the Thursday
@@ -1415,8 +1445,7 @@
           ${days.length ? `<div class="flex-days">${dayChips}</div>` : ''}
           ${grid}
           ${pendingNote}
-          ${actions}
-        </div>`;
+          ${actions}`;
     }
 
     // The booked hours as readable windows, adjacent hours joined, e.g.
@@ -1509,6 +1538,127 @@
         this._toast(err?.message || 'Booking failed');
       } finally {
         this._flexBusy = false;
+        this._render();
+      }
+    }
+
+    // ── Free energy event section ──────────────────────────────────────────────
+    // A one-off block of free electricity - the Christmas 2026 eight free hours - booked
+    // into one of a handful of fixed slots. One slot is held per event, so picking
+    // another and saving moves the booking; there is nothing to cancel. Rendered inside
+    // the free hours card rather than as a card of its own.
+    _freeEnergyEventSection() {
+      const fee = this._fee;
+      if (!fee || !fee.events || !fee.events.length) return '';
+
+      return fee.events.map(ev => {
+        const slots = ev.slots || [];
+        const booked = ev.selected_slot_id || null;
+        const sel = this._feeSel ?? booked;
+        const dirty = sel !== booked;
+        const chosen = slots.find(s => s.slot_id === sel);
+        const bookedSlot = slots.find(s => s.slot_id === booked);
+        const badge = booked
+          ? `<span class="status-pill on">Booked</span>`
+          : `<span class="status-pill">Not booked</span>`;
+        const slotLabel = s => `${esc(s.day_label || formatDateOnly(s.date))} ${esc(s.start_time)}&ndash;${esc(s.end_time)}`;
+
+        // Group the slots by day so the card reads like the app: pick a day, pick a time.
+        const days = [];
+        for (const s of slots) {
+          let day = days.find(d => d.date === s.date);
+          if (!day) { day = { date: s.date, label: s.day_label || formatDateOnly(s.date), slots: [] }; days.push(day); }
+          day.slots.push(s);
+        }
+
+        const grid = days.map(d => `
+          <div class="flex-booked" style="padding-bottom:4px"><strong>${esc(d.label)}</strong>
+            <span class="control-sub">${esc(formatDateOnly(d.date))}</span></div>
+          <div class="flex-grid" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))">
+            ${d.slots.map(s => {
+              const picked = s.slot_id === sel;
+              const isBooked = s.slot_id === booked;
+              // Same three states as the Flextras grid: held by EDF, picked but not yet
+              // saved, and booked but about to be moved away from.
+              let cls = '';
+              if (picked && isBooked) cls = ' booked';
+              else if (picked) cls = ' pending';
+              else if (isBooked) cls = ' dropping';
+              const blocked = !(s.status === 'AVAILABLE' || s.status === 'SELECTED');
+              return `<button class="flex-slot${cls}" data-fee-slot="${esc(s.slot_id)}"
+                data-fee-event="${esc(ev.id)}" ${blocked || this._feeBusy ? 'disabled' : ''}
+                title="${esc(s.start_time)}&ndash;${esc(s.end_time)}">
+                ${esc(s.start_time)}&ndash;${esc(s.end_time)}
+              </button>`;
+            }).join('')}
+          </div>`).join('');
+
+        const held = bookedSlot ? `
+          <div class="flex-booked">
+            <div class="row"><span class="tick">&#x2714;</span>
+              <span>Booked: ${slotLabel(bookedSlot)}</span></div>
+          </div>` : `
+          <div class="flex-booked"><div class="control-sub">No slot booked yet.</div></div>`;
+
+        const pendingNote = dirty && chosen ? `
+          <div class="flex-pending-note">
+            ${booked ? 'moving to' : 'booking'} ${slotLabel(chosen)} when you save
+          </div>` : '';
+
+        return `
+            <div class="flex-booked" style="padding-top:12px">
+              <strong>&#x1F381; ${esc(ev.title || 'Free energy event')}</strong> ${badge}
+            </div>
+            ${ev.description ? `<div class="section-info" style="padding-top:0">${esc(ev.description)}</div>` : ''}
+            ${held}
+            ${grid}
+            ${pendingNote}
+            <div class="flex-actions">
+              ${ev.change_deadline ? `<div class="control-sub">${esc(ev.change_deadline)}</div>` : ''}
+              <div class="spacer"></div>
+              ${dirty && !this._feeBusy ? `<button class="btn-apply" data-action="fee-revert"
+                style="background:transparent;color:var(--secondary-text-color)">Undo</button>` : ''}
+              <button class="btn-apply" data-action="fee-save" data-fee-event="${esc(ev.id)}"
+                ${!dirty || !chosen || this._feeBusy ? 'disabled' : ''}>
+                ${this._feeBusy ? 'Saving&hellip;' : (booked ? 'Move booking' : 'Book')}
+              </button>
+            </div>
+            ${ev.terms_url ? `<div class="section-info"><a href="${esc(ev.terms_url)}" target="_blank" rel="noopener">Terms and conditions</a></div>` : ''}`;
+      }).join('');
+    }
+
+    async _loadFreeEnergyEvents() {
+      const accountId = this._findAccountId(this._hass);
+      if (!accountId || !this._hass) return;
+      try {
+        const res = await this._hass.callWS({
+          type: 'edf_energy/free_energy_events', account_id: accountId,
+        });
+        this._fee = res;
+        this._render();
+      } catch (err) {
+        this._fee = null;
+      }
+    }
+
+    async _saveFreeEnergyEvent(eventId, slotId) {
+      const accountId = this._findAccountId(this._hass);
+      if (!accountId || !this._hass) return;
+      this._feeBusy = true;
+      this._render();
+      try {
+        await this._hass.callWS({
+          type: 'edf_energy/free_energy_event_book',
+          account_id: accountId, event_id: eventId, slot_id: slotId,
+        });
+        this._toast('Free hours booked');
+        // Re-read rather than trusting the local selection: EDF is the record.
+        this._feeSel = null;
+        await this._loadFreeEnergyEvents();
+      } catch (err) {
+        this._toast(err?.message || 'Booking failed');
+      } finally {
+        this._feeBusy = false;
         this._render();
       }
     }
@@ -1727,44 +1877,72 @@
     }
 
     // Ways to support the work, at the very foot of the overview and nowhere else.
-    // These are fixed links rather than anything fetched, so there is no call behind this
-    // card and nothing about it varies by account - it is the same short list the readme
-    // and the release notes carry, written out once here.
+    //
+    // The live list is support.json in the repository, fetched by the backend when the
+    // panel opens, so a changed referral reaches people without a release. What is
+    // written here is the fallback: the same list as of the last release, drawn until
+    // the file arrives and for good if it never does.
     //
     // Kept deliberately plain. It is the last thing on the page, it never nags and it is
     // not dismissible because there is nothing to dismiss - no banner, no colour, no
     // badge images, and it says outright that nothing here is expected of anybody.
     _renderSupportCard() {
-      const links = [
-        ['Buy me a coffee', 'https://ko-fi.com/stevekirtley', 'Ko-fi, one off or monthly'],
-        ['Sponsor on GitHub', 'https://github.com/sponsors/stevekirtley', 'Monthly, cancel any time'],
-        ['Axle Energy', 'https://vpp.axle.energy/landing?ref=R-ZFQNNABO',
-         '\u00a325 credit, and around \u00a31/kWh for exporting from a home battery'],
-        ['Monzo', 'https://join.monzo.com/c/8chg56v', '\u00a310 personal, up to \u00a350 business'],
-        // Fuse have no per-person referral URL - the credit comes from the friend code
-        // instead, so that is called out underneath rather than left on this line to be
-        // skimmed past. The amount is theirs to change; it is currently \u00a3100 each.
-        ['Fuse Energy', 'https://www.fuseenergy.com', '\u00a3100 bill credit each, with the friend code below'],
-      ];
+      const fallback = {
+        title: 'Show support for ongoing development',
+        text: 'All optional, and none of it changes how the integration works. The referral '
+            + 'links pay me if you sign up, and most of them pay you too.',
+        links: [
+          { name: 'Buy me a coffee', url: 'https://ko-fi.com/stevekirtley', note: 'Ko-fi, one off or monthly' },
+          { name: 'Sponsor on GitHub', url: 'https://github.com/sponsors/stevekirtley', note: 'Monthly, cancel any time' },
+          { name: 'Axle Energy', url: 'https://vpp.axle.energy/landing?ref=R-ZFQNNABO',
+            note: '\u00a325 credit, and around \u00a31/kWh for exporting from a home battery' },
+          { name: 'Monzo', url: 'https://join.monzo.com/c/8chg56v', note: '\u00a310 personal, up to \u00a350 business' },
+          // Fuse have no per-person referral URL - the credit comes from the friend code
+          // instead, so that is called out underneath rather than left on this line to be
+          // skimmed past. The amount is theirs to change; it is currently \u00a3100 each.
+          { name: 'Fuse Energy', url: 'https://www.fuseenergy.com', note: '\u00a3100 bill credit each, with the friend code below' },
+        ],
+        alert: { text: 'Use friend code {code} when signing up to Fuse.', code: 'STEVE25217' },
+      };
+      const data = this._support && Array.isArray(this._support.links) && this._support.links.length
+        ? this._support : fallback;
+      const title = data.title || fallback.title;
+      const text = data.text || fallback.text;
+      const links = data.links.filter(l => l && l.name && /^https?:\/\//i.test(l.url || ''));
+      const alert = data.alert && data.alert.text ? data.alert : null;
+      const alertHtml = alert
+        ? esc(alert.text).replace('{code}', alert.code ? `<span class="support-code">${esc(alert.code)}</span>` : '')
+        : '';
 
       return `
         <div class="card support">
-          <div class="support-title">Show support for ongoing development</div>
-          <div class="support-text">
-            All optional, and none of it changes how the integration works. The referral
-            links pay me if you sign up, and most of them pay you too.
-          </div>
+          <div class="support-title">${esc(title)}</div>
+          <div class="support-text">${esc(text)}</div>
           <div class="support-links">
-            ${links.map(([name, url, note]) => `
+            ${links.map(l => `
               <div class="support-link">
-                <a class="support-name" href="${url}" target="_blank" rel="noopener noreferrer">${name}</a>
-                <span class="support-note">${note}</span>
+                <a class="support-name" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a>
+                ${l.note ? `<span class="support-note">${esc(l.note)}</span>` : ''}
               </div>`).join('')}
           </div>
-          <div class="support-alert">
-            Use friend code <span class="support-code">STEVE25217</span> when signing up to Fuse.
-          </div>
+          ${alertHtml ? `<div class="support-alert">${alertHtml}</div>` : ''}
         </div>`;
+    }
+
+    async _loadSupportLinks() {
+      if (this._supportLoading || this._support !== null || !this._hass) return;
+      this._supportLoading = true;
+      try {
+        const res = await this._hass.callWS({ type: 'edf_energy/support_links' });
+        // An unreachable file answers null; hold an empty object so this is not asked
+        // again every render, and the fallback list stays up.
+        this._support = res?.support || {};
+      } catch (e) {
+        // An older backend has no such command. The fallback list is the card.
+        this._support = {};
+      }
+      this._supportLoading = false;
+      this._render();
     }
 
     async _setShowTabs(enabled) {
@@ -2749,7 +2927,7 @@
         ${this._renderPowerPerksFeedCard()}
         ${this._renderWorldCupCard()}
         ${this._renderFlextrasCard()}
-        ${this._renderFlextrasHoursCard()}
+        ${this._renderFreeHoursCard()}
         ${this._renderSundaySaverCard()}
         ${this._renderFreeSessionsCard(dayFreeSessions)}
         ${this._renderReferralsCard()}`;
@@ -2934,7 +3112,7 @@
         ${this._renderControls(ctx.ids)}
         ${this._renderWorldCupCard()}
         ${this._renderFlextrasCard()}
-        ${this._renderFlextrasHoursCard()}
+        ${this._renderFreeHoursCard()}
         ${this._renderSundaySaverCard()}
         ${this._renderApiKeyCard()}
         ${this._renderHistory(ctx)}
@@ -3000,6 +3178,7 @@
       // Not behind the beta flag: being told about a release, or about something urgent,
       // is not a beta feature.
       this._loadNotices();
+      this._loadSupportLinks();
 
       // Fetched over the websocket rather than from an entity, because the bookable days
       // and their slots are far too much state to put in attributes. Fired once; the card
@@ -3007,6 +3186,10 @@
       if (this._flex === null && !this._flexLoading) {
         this._flexLoading = true;
         this._loadFlextrasHours();
+      }
+      if (this._fee === null && !this._feeLoading) {
+        this._feeLoading = true;
+        this._loadFreeEnergyEvents();
       }
 
       const de  = this._findDispatchEntity(this._hass);
@@ -3363,6 +3546,24 @@
         clearTimeout(this._flexConfirmTimer);
         this._flexConfirmCancel = false;
         this._saveFlextrasHours([]);
+      });
+
+      // ── Free energy event booking ──────────────────────────────────────────
+      root.querySelectorAll('[data-fee-slot]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          this._feeSel = btn.dataset.feeSlot;
+          this._render();
+        });
+      });
+
+      root.querySelector('[data-action="fee-save"]')?.addEventListener('click', e => {
+        const eventId = e.currentTarget.dataset.feeEvent;
+        if (this._feeSel) this._saveFreeEnergyEvent(eventId, this._feeSel);
+      });
+
+      root.querySelector('[data-action="fee-revert"]')?.addEventListener('click', () => {
+        this._feeSel = null;
+        this._render();
       });
 
       root.querySelector('[data-action="join-flextras"]')?.addEventListener('click', e => {

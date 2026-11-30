@@ -1104,6 +1104,46 @@ class EDFEnergyApiClient:
       except ValueError:
         return {}
 
+  async def async_get_free_energy_events(self, account_id: str, property_id: str):
+    """Fetch the free energy events screen: one-off free electricity blocks such as the
+    Christmas 2026 eight free hours, with the slots on offer and which one is booked.
+
+    Returns the raw server-driven UI payload, or None if it could not be fetched. Parsing
+    lives in api_client/free_energy_events.py.
+    """
+    return await self._async_get_edf_rest_json(
+      f'https://www.edfenergy.com/support/energyhub/api/energy-events/v1'
+      f'/{account_id}/{property_id}/ui/free-energy-events',
+      f'Free energy events for {account_id}/{property_id}',
+    )
+
+  async def async_put_free_energy_event_signup(self, account_id: str, property_id: str, payload: dict):
+    """Book, or move, the slot for a free energy event.
+
+    One slot per event: sending a different slot replaces the earlier choice. As with the
+    Flextras booking, a failure raises rather than returning None - a booking that
+    silently did nothing would leave the customer believing hours were held.
+    """
+    await self.async_refresh_token()
+    headers = {
+      'Authorization': self._graphql_token,
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+    }
+    url = (f'https://www.edfenergy.com/support/energyhub/api/energy-events/v1'
+           f'/{account_id}/{property_id}/signups')
+    client = self._create_client_session()
+    async with client.put(url, headers=headers, json=payload) as response:
+      body = await response.text()
+      if response.status not in (200, 201, 204):
+        raise ApiException(
+          f'Booking the free energy event failed with HTTP {response.status}: {body[:500]}'
+        )
+      try:
+        return json.loads(body) if body else {}
+      except ValueError:
+        return {}
+
   async def async_register_power_perks(self, account_id: str):
     """Register the account for Power Perks.
 

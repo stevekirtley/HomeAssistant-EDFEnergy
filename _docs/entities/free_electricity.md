@@ -39,6 +39,28 @@ A calendar of every known session, on while one is in progress. Sessions already
 
 Fires whenever the set of sessions changes, and hourly as a heartbeat. Its `events` attribute lists today's and upcoming sessions in the same shape as the upstream Octopus Energy integration, so tools built for that, such as Predbat, work unchanged. `free_electricity_windows` carries the last 60 days of history for the panel.
 
+## Free Energy Event
+
+`sensor.edf_energy_{{ACCOUNT_ID}}_free_energy_event`
+
+EDF's free energy events are one-off blocks of free electricity booked into a fixed slot. The first is Christmas 2026: eight free hours, as one of four slots (midnight to 8am or 8am to 4pm, on Christmas Day or Boxing Day), bookable in the app until 11:59pm on 23 December. The booked slot is published through the sessions feed above like any other free electricity, so the calendar, the session sensors and the session events all carry it, with `free_energy_event` as the source.
+
+The state is when the booked slot starts, or unknown if nothing is booked or no event is on offer. The slot can be booked or moved from Home Assistant with the [`book_free_energy_event`](../services.md#edfenergy_ukbook_free_energy_event) action, or from the Perks tab of the panel.
+
+| Attribute | Type | Description |
+|-----------|------|-------------|
+| `active` | `boolean` | Whether EDF currently have an event on offer |
+| `event_id` | `string` | EDF's id for the event (e.g. `christmas`) |
+| `title` | `string` | The event's title as the app shows it |
+| `booking_status` | `string` | EDF's booking status (e.g. `BOOKED`) |
+| `selected_slot_id` | `string` | EDF's id for the booked slot |
+| `start` | `datetime` | When the booked slot starts |
+| `end` | `datetime` | When the booked slot ends |
+| `change_deadline` | `string` | EDF's wording of when changes close |
+| `terms_url` | `string` | The event's terms and conditions |
+| `slots` | `list` | Every slot on offer, each with `slot_id`, `day_label`, `date`, `start_time`, `end_time` and `status` |
+| `events` | `list` | The ids of every event on offer |
+
 ## Power Perks session feed
 
 EDF announce Power Perks sessions by text message only — they are not in any EDF API — so the times are published as a feed that the integration checks every 15 minutes. Requests carry only the integration version; no account details are sent.

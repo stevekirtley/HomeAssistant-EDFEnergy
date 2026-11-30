@@ -1,0 +1,14 @@
+{
+  "_comment": "The 'show support' card at the foot of the Home Assistant panel. Edit this file and commit: installs fetch it when the panel opens (cached for six hours), so a change reaches people without a release. Only http(s) links are shown. 'title', 'text' and 'alert' are optional; '{code}' in the alert text is replaced by the styled code. See custom_components/edfenergy_uk/support.py.",
+  "version": 1,
+  "title": "Show support for ongoing development",
+  "text": "All optional, and none of it changes how the integration works. The referral links pay me if you sign up, and most of them pay you too.",
+  "links": [
+    {"name": "Buy me a coffee", "url": "https://ko-fi.com/stevekirtley", "note": "Ko-fi, one off or monthly"},
+    {"name": "Sponsor on GitHub", "url": "https://github.com/sponsors/stevekirtley", "note": "Monthly, cancel any time"},
+    {"name": "Axle Energy", "url": "https://vpp.axle.energy/landing?ref=R-ZFQNNABO", "note": "£25 credit, and around £1/kWh for exporting from a home battery"},
+    {"name": "Monzo", "url": "https://join.monzo.com/c/8chg56v", "note": "£10 personal, up to £50 business"},
+    {"name": "Fuse Energy", "url": "https://www.fuseenergy.com", "note": "£100 bill credit each, with the friend code below"}
+  ],
+  "alert": {"text": "Use friend code {code} when signing up to Fuse.", "code": "STEVE25217"}
+}

@@ -117,6 +117,22 @@ Joins an account to Flextras, EDF's rewards scheme, without opening the mobile a
 |---|---|---|
 | `data.account_id` | `yes` | The EDF Energy account number to join (e.g. `A-AAAA1111`). If omitted, all configured accounts are joined. |
 
+### edfenergy_uk.book_free_energy_event
+
+Books, or moves, your slot for a free energy event such as the Christmas 2026 free hours (eight free hours, taken as one of four fixed slots on Christmas Day or Boxing Day). EDF hold one slot per event, so booking a different slot replaces the earlier choice; there is nothing separate to cancel. The booked slot appears in the [free electricity calendar](./entities/free_electricity.md), the session sensors and the session events, and the [free energy event sensor](./entities/free_electricity.md#free-energy-event) lists the slots on offer.
+
+Name the slot either by EDF's slot id or by its local date and start time. The event id can be left out when only one event is on offer.
+
+| Attribute | Optional | Description |
+|---|---|---|
+| `data.account_id` | `yes` | The EDF Energy account number to book against. Required if more than one account is set up, since this changes a real booking. |
+| `data.event_id` | `yes` | Which event, as EDF name it (e.g. `christmas`). Required only if more than one event is on offer. |
+| `data.slot_id` | `yes` | EDF's id for the slot (e.g. `SLOT-christmas-2026-12-26-08-16`), as listed on the sensor. |
+| `data.date` | `yes` | The slot's date (e.g. `2026-12-26`), if not giving a slot id. |
+| `data.start_time` | `yes` | The slot's local start time (e.g. `08:00`), if not giving a slot id. |
+
+Returns `event_id` and `slot_id` as EDF confirmed them.
+
 ## Power Perks
 
 ### edfenergy_uk.register_power_perks_session

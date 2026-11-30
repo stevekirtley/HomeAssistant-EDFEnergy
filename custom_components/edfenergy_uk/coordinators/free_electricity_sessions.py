@@ -17,6 +17,8 @@ from ..const import (
   DATA_FLEXTRAS,
   DATA_FLEXTRAS_HOURS,
   DATA_FLEXTRAS_HOURS_COORDINATOR,
+  DATA_FREE_ENERGY_EVENTS,
+  DATA_FREE_ENERGY_EVENTS_COORDINATOR,
   DATA_POWER_PERKS,
   DATA_POWER_PERKS_COORDINATOR,
   DATA_SUNDAY_SAVER,
@@ -30,6 +32,7 @@ from .sunday_saver import SundaySaverCoordinatorResult
 from .event_free_electricity import EventFreeElectricityCoordinatorResult
 from .power_perks import PowerPerksCoordinatorResult
 from .flextras_hours import FlextrasHoursCoordinatorResult
+from .free_energy_events import FreeEnergyEventsCoordinatorResult
 from ..api_client.free_electricity_sessions import FreeElectricitySession
 from ..api_client import EDFEnergyApiClient
 from ..storage.free_electricity_sessions_history import (
@@ -49,6 +52,8 @@ _LOGGER = logging.getLogger(__name__)
 #     via their API — we infer them from the public match schedule.
 #   - "flextras_hours": free hours the customer booked in the Flextras app, which they can
 #     move or hand back until the Thursday before, so they are retracted as well as added.
+#   - "free_energy_event": a one-off block such as the Christmas 2026 eight free hours, booked
+#     into one of EDF's fixed slots. Movable until EDF's deadline, so retracted as well as added.
 #   - "power_perks": Flextras Power Perks sessions. EDF announce these by SMS only, so they
 #     come from a relay that parses the text (see coordinators/power_perks.py), plus any
 #     registered by hand with the register_power_perks_session action. Gated on the account
@@ -76,6 +81,12 @@ def _normalise_football(result: EventFreeElectricityCoordinatorResult | None) ->
 
 
 def _normalise_flextras_hours(result: FlextrasHoursCoordinatorResult | None) -> list[FreeElectricitySession]:
+  if result is None:
+    return []
+  return list(result.sessions)
+
+
+def _normalise_free_energy_events(result: FreeEnergyEventsCoordinatorResult | None) -> list[FreeElectricitySession]:
   if result is None:
     return []
   return list(result.sessions)
@@ -123,7 +134,7 @@ def _normalise_power_perks(
 
 # Sources whose sessions can be taken away again before they start: EDF can cancel a Power
 # Perks event, and a customer can move or hand back the Flextras hours they booked.
-_RETRACTABLE_SOURCES = ("power_perks", "flextras_hours")
+_RETRACTABLE_SOURCES = ("power_perks", "flextras_hours", "free_energy_event")
 
 
 def _retract_withdrawn_sessions(
@@ -153,6 +164,7 @@ def _retract_withdrawn_sessions(
 _ALWAYS_ON_PROVIDERS: list[tuple[str, Callable[[Any], list[FreeElectricitySession]]]] = [
   (DATA_SUNDAY_SAVER, _normalise_sunday_saver),
   (DATA_FLEXTRAS_HOURS, _normalise_flextras_hours),
+  (DATA_FREE_ENERGY_EVENTS, _normalise_free_energy_events),
 ]
 
 # ARCHIVED — World Cup 2026 ended 2026-07-19. Football provider is dormant.
@@ -290,6 +302,7 @@ def refresh_free_electricity_sessions(
   history = merge_free_electricity_sessions(existing_history, live_sessions, current)
   power_perks = hass.data[DOMAIN][account_id].get(DATA_POWER_PERKS.format(account_id))
   flextras_hours = hass.data[DOMAIN][account_id].get(DATA_FLEXTRAS_HOURS.format(account_id))
+  free_energy_events = hass.data[DOMAIN][account_id].get(DATA_FREE_ENERGY_EVENTS.format(account_id))
   # An account that is not in the scheme is treated as a reachable source publishing nothing but
   # its hand-registered sessions, so any future windows an earlier version already wrote into the
   # history are cleared rather than left sitting there until they expire.
@@ -307,6 +320,8 @@ def refresh_free_electricity_sessions(
     power_perks_state,
     ("flextras_hours", flextras_hours is not None and flextras_hours.available,
      {s.code for s in flextras_hours.sessions} if flextras_hours is not None else set()),
+    ("free_energy_event", free_energy_events is not None and free_energy_events.available,
+     {s.code for s in free_energy_events.sessions} if free_energy_events is not None else set()),
   ], current)
   hass.data[DOMAIN][account_id][history_key] = history
 
@@ -368,7 +383,8 @@ async def async_setup_free_electricity_sessions_coordinator(hass, account_id: st
     # listeners never polls after its first refresh. This coordinator is its only consumer,
     # so it pulls the feed refresh along with its own tick; the Power Perks result caps how
     # often the relay is actually called.
-    for coordinator_key in (DATA_POWER_PERKS_COORDINATOR, DATA_FLEXTRAS_HOURS_COORDINATOR):
+    for coordinator_key in (DATA_POWER_PERKS_COORDINATOR, DATA_FLEXTRAS_HOURS_COORDINATOR,
+                            DATA_FREE_ENERGY_EVENTS_COORDINATOR):
       source_coordinator = hass.data[DOMAIN][account_id].get(coordinator_key.format(account_id))
       if source_coordinator is not None:
         await source_coordinator.async_refresh()

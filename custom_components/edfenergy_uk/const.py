@@ -142,9 +142,19 @@ PREDICTOR_CACHE_MINUTES = 15
 DATA_PREDICTOR = "PREDICTOR_CACHE"
 DATA_FLEXTRAS_HOURS = "FLEXTRAS_HOURS_{}"
 DATA_FLEXTRAS_HOURS_COORDINATOR = "FLEXTRAS_HOURS_COORDINATOR_{}"
+DATA_FREE_ENERGY_EVENTS = "FREE_ENERGY_EVENTS_{}"
+DATA_FREE_ENERGY_EVENTS_COORDINATOR = "FREE_ENERGY_EVENTS_COORDINATOR_{}"
 # Bookings can be changed up to the Thursday before, so this is polled more often than the
 # hour-ish most things use, without being so eager it hammers EDF.
 REFRESH_RATE_IN_MINUTES_FLEXTRAS_HOURS = 30
+REFRESH_RATE_IN_MINUTES_FREE_ENERGY_EVENTS = 60
+
+# The panel's "show support" card. The links ship in the panel as a fallback, but the live
+# list is a file in the repository, so a changed referral or a new link reaches people
+# without a release. Fetched only when the panel is opened, and then cached.
+DATA_SUPPORT_LINKS = "SUPPORT_LINKS"
+SUPPORT_LINKS_URL = "https://raw.githubusercontent.com/stevekirtley/HomeAssistant-EDFEnergy/develop/support.json"
+SUPPORT_LINKS_CACHE_MINUTES = 360
 
 DATA_BILLING = "BILLING_{}"
 DATA_BILLING_COORDINATOR = "BILLING_COORDINATOR_{}"
@@ -218,6 +228,7 @@ SERVICE_REGISTER_POWER_PERKS = "register_power_perks"
 SERVICE_JOIN_FLEXTRAS = "join_flextras"
 SERVICE_BOOK_FLEXTRAS_HOURS = "book_flextras_hours"
 SERVICE_CANCEL_FLEXTRAS_HOURS = "cancel_flextras_hours"
+SERVICE_BOOK_FREE_ENERGY_EVENT = "book_free_energy_event"
 SERVICE_REGISTER_POWER_PERKS_SESSION = "register_power_perks_session"
 SERVICE_PURGE_FREE_ELECTRICITY_EVENT_HISTORY = "purge_free_electricity_event_history"
 

@@ -63,6 +63,7 @@ from .billing.sensor import (
 )
 from .flextras.sensor import EDFEnergyFlextrasBonusHours
 from .flextras.hours_sensor import EDFEnergyFlextrasHoursRemaining
+from .flextras.free_energy_event_sensor import EDFEnergyFreeEnergyEvent
 from .events.sensor import EDFEnergyEventFreeStartSensor, EDFEnergyEventFreeEndSensor
 from .free_electricity.sensor import EDFEnergyNextFreeElectricitySessionStartSensor, EDFEnergyNextFreeElectricitySessionEndSensor
 
@@ -108,6 +109,7 @@ from .const import (
   DATA_BILLING_COORDINATOR,
   DATA_FLEXTRAS_COORDINATOR,
   DATA_FLEXTRAS_HOURS_COORDINATOR,
+  DATA_FREE_ENERGY_EVENTS_COORDINATOR,
   DATA_SUNDAY_SAVER_COORDINATOR,
   DATA_EVENT_FREE_ELECTRICITY_COORDINATOR,
   DATA_FREE_ELECTRICITY_SESSIONS_COORDINATOR,
@@ -272,6 +274,11 @@ async def async_setup_default_sensors(hass: HomeAssistant, config, async_add_ent
     DATA_FLEXTRAS_HOURS_COORDINATOR.format(account_id))
   if flextras_hours_coordinator is not None:
     entities.append(EDFEnergyFlextrasHoursRemaining(hass, flextras_hours_coordinator, account_id))
+
+  free_energy_events_coordinator = hass.data[DOMAIN][account_id].get(
+    DATA_FREE_ENERGY_EVENTS_COORDINATOR.format(account_id))
+  if free_energy_events_coordinator is not None:
+    entities.append(EDFEnergyFreeEnergyEvent(hass, free_energy_events_coordinator, account_id))
 
   event_coordinator = hass.data[DOMAIN][account_id].get(DATA_EVENT_FREE_ELECTRICITY_COORDINATOR.format(account_id))
   if event_coordinator is not None:

@@ -45,6 +45,10 @@ from .predecessor import (
   old_domain_is_ours_or_gone,
   read_predecessor_folder,
 )
+from .coordinators.free_energy_events import (
+  async_book_free_energy_event,
+  async_setup_free_energy_events_coordinator,
+)
 from .coordinators.flextras_hours import (
   drop_past_hours,
   async_book_flextras_hours,
@@ -149,9 +153,11 @@ from .const import (
   SERVICE_JOIN_FLEXTRAS,
   SERVICE_BOOK_FLEXTRAS_HOURS,
   SERVICE_CANCEL_FLEXTRAS_HOURS,
+  SERVICE_BOOK_FREE_ENERGY_EVENT,
   SERVICE_REGISTER_POWER_PERKS_SESSION,
   DATA_FLEXTRAS_COORDINATOR,
   DATA_FLEXTRAS_HOURS,
+  DATA_FREE_ENERGY_EVENTS,
   SERVICE_PURGE_FREE_ELECTRICITY_EVENT_HISTORY,
   REPAIR_FREE_ELECTRICITY_EVENT_HISTORY,
   FREE_ELECTRICITY_EVENT_HISTORY_ROW_THRESHOLD,
@@ -164,6 +170,7 @@ TARIFF_COMPARISON_PLATFORMS = ["sensor"]
 from .api_client import ApiException, AuthenticationException, EDFEnergyApiClient
 from .api_client.billing import BILL_TYPES
 from .notices import build_release_notice
+from .support import async_get_support_links
 from .predictor import async_get_predictor
 
 _LOGGER = logging.getLogger(__name__)
@@ -294,6 +301,23 @@ def websocket_notices(hass, connection, msg):
       result["notice"] = notice
 
   connection.send_result(msg["id"], result)
+
+@websocket_api.websocket_command({
+  vol.Required("type"): "edf_energy/support_links",
+})
+@websocket_api.async_response
+async def websocket_support_links(hass, connection, msg):
+  """The "show support" card's links, from the repository rather than the panel.
+
+  Fetched only because somebody opened the panel, and cached for hours. The panel has its
+  own list to fall back on, so an error here is answered with nothing rather than failed.
+  """
+  try:
+    connection.send_result(msg["id"], {"support": await async_get_support_links(hass)})
+  except Exception as e:
+    _LOGGER.debug("Could not read the support links: %s", e)
+    connection.send_result(msg["id"], {"support": None})
+
 
 @websocket_api.websocket_command({
   vol.Required("type"): "edf_energy/predictor",
@@ -469,6 +493,58 @@ async def websocket_flextras_book_hours(hass, connection, msg):
 
   try:
     result = await async_book_flextras_hours(hass, account_id, msg["hours"], msg["mode"])
+  except (ValueError, ApiException) as err:
+    connection.send_error(msg["id"], "booking_failed", str(err))
+    return
+  connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({
+  vol.Required("type"): "edf_energy/free_energy_events",
+  vol.Required("account_id"): str,
+})
+@websocket_api.async_response
+async def websocket_free_energy_events(hass, connection, msg):
+  """The free energy events on offer and which slot is booked, for the panel's card."""
+  account_id = _account_id_for_panel(hass, msg["account_id"])
+  if account_id is None:
+    connection.send_error(msg["id"], "not_found", "Unknown account")
+    return
+
+  result = hass.data.get(DOMAIN, {}).get(account_id, {}).get(DATA_FREE_ENERGY_EVENTS.format(account_id))
+  if result is None:
+    connection.send_result(msg["id"], {"active": False, "events": [], "available": False})
+    return
+
+  connection.send_result(msg["id"], {
+    "active": result.active,
+    "available": result.available,
+    "events": [dict(event, slots=[
+      {k: v for k, v in slot.items() if k not in ("start", "end")} for slot in event.get("slots") or []
+    ]) for event in result.events],
+  })
+
+
+@websocket_api.websocket_command({
+  vol.Required("type"): "edf_energy/free_energy_event_book",
+  vol.Required("account_id"): str,
+  vol.Required("event_id"): str,
+  vol.Required("slot_id"): str,
+})
+@websocket_api.async_response
+async def websocket_free_energy_event_book(hass, connection, msg):
+  """Book the panel's chosen slot. Admin only, since it changes a real booking."""
+  if not connection.user.is_admin:
+    connection.send_error(msg["id"], "unauthorized", "Admin required")
+    return
+
+  account_id = _account_id_for_panel(hass, msg["account_id"])
+  if account_id is None:
+    connection.send_error(msg["id"], "not_found", "Unknown account")
+    return
+
+  try:
+    result = await async_book_free_energy_event(hass, account_id, msg["event_id"], msg["slot_id"])
   except (ValueError, ApiException) as err:
     connection.send_error(msg["id"], "booking_failed", str(err))
     return
@@ -1033,12 +1109,15 @@ async def async_setup_entry(hass, entry):
     websocket_api.async_register_command(hass, websocket_get_api_key)
     websocket_api.async_register_command(hass, websocket_beta_features)
     websocket_api.async_register_command(hass, websocket_notices)
+    websocket_api.async_register_command(hass, websocket_support_links)
     websocket_api.async_register_command(hass, websocket_set_show_tabs)
     websocket_api.async_register_command(hass, websocket_predictor)
     websocket_api.async_register_command(hass, websocket_account_summary)
     websocket_api.async_register_command(hass, websocket_flextras_bookable_days)
     websocket_api.async_register_command(hass, websocket_flextras_day_slots)
     websocket_api.async_register_command(hass, websocket_flextras_book_hours)
+    websocket_api.async_register_command(hass, websocket_free_energy_events)
+    websocket_api.async_register_command(hass, websocket_free_energy_event_book)
     websocket_api.async_register_command(hass, websocket_billing_summary)
     websocket_api.async_register_command(hass, websocket_bills)
     websocket_api.async_register_command(hass, websocket_bill_url)
@@ -1452,6 +1531,7 @@ async def async_setup_dependencies(hass, entry, config):
   await async_setup_event_free_electricity_coordinator(hass, account_id)
   await async_setup_power_perks_coordinator(hass, account_id, entry)
   await async_setup_flextras_hours_coordinator(hass, account_id, entry)
+  await async_setup_free_energy_events_coordinator(hass, account_id, entry)
   await async_setup_free_electricity_sessions_coordinator(hass, account_id, entry)
 
   _async_register_services(hass)
@@ -1765,6 +1845,36 @@ def _async_register_services(hass):
     schema=vol.Schema({
       vol.Optional("account_id"): cv.string,
       vol.Optional("hours"): vol.All(cv.ensure_list, [cv.string]),
+    }),
+    supports_response=SupportsResponse.OPTIONAL,
+  )
+
+  async def _handle_book_free_energy_event(call):
+    """Book or move the slot for a free energy event such as the Christmas free hours.
+
+    Like the Flextras booking, this is never applied to every account: it changes a real
+    booking, so with several accounts set up an omitted account id is an error.
+    """
+    account_id = _first_flextras_account(call.data.get("account_id"))
+    try:
+      result = await async_book_free_energy_event(
+        hass, account_id,
+        call.data.get("event_id"), call.data.get("slot_id"),
+        call.data.get("date"), call.data.get("start_time"),
+      )
+    except (ValueError, ApiException) as err:
+      raise ServiceValidationError(str(err)) from err
+    return {"event_id": result.get("event_id"), "slot_id": result.get("slot_id")}
+
+  register(
+    SERVICE_BOOK_FREE_ENERGY_EVENT,
+    _handle_book_free_energy_event,
+    schema=vol.Schema({
+      vol.Optional("account_id"): cv.string,
+      vol.Optional("event_id"): cv.string,
+      vol.Optional("slot_id"): cv.string,
+      vol.Optional("date"): cv.string,
+      vol.Optional("start_time"): cv.string,
     }),
     supports_response=SupportsResponse.OPTIONAL,
   )

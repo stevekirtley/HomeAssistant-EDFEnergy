@@ -114,6 +114,53 @@ cancel_flextras_hours:
       selector:
         object:
 
+book_free_energy_event:
+  name: Book free energy event slot
+  description: >-
+    Books, or moves, your slot for a free energy event such as the Christmas 2026 free
+    hours. EDF offer a handful of fixed slots and one is held per event, so booking a
+    different slot replaces the earlier choice. Name the slot either by EDF's slot id or
+    by its local date and start time.
+  fields:
+    account_id:
+      name: Account Id
+      description: >-
+        The account to book against. Only needed if more than one EDF account is set up.
+      required: false
+      example: A-XXXXXXXX
+      selector:
+        text:
+    event_id:
+      name: Event Id
+      description: >-
+        Which event, as EDF name it (for example 'christmas'). Only needed if more than
+        one event is on offer.
+      required: false
+      example: christmas
+      selector:
+        text:
+    slot_id:
+      name: Slot Id
+      description: EDF's id for the slot, as listed on the free energy event sensor.
+      required: false
+      example: SLOT-christmas-2026-12-26-08-16
+      selector:
+        text:
+    date:
+      name: Date
+      description: The slot's date, if not giving a slot id.
+      required: false
+      example: '2026-12-26'
+      selector:
+        date:
+    start_time:
+      name: Start time
+      description: The slot's local start time, if not giving a slot id.
+      required: false
+      example: '08:00'
+      selector:
+        text:
+
 register_power_perks_session:
   name: Register Power Perks session
   description: >-
