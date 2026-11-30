@@ -8,7 +8,7 @@
     {"name": "Sponsor on GitHub", "url": "https://github.com/sponsors/stevekirtley", "note": "Monthly, cancel any time"},
     {"name": "Axle Energy", "url": "https://vpp.axle.energy/landing?ref=R-ZFQNNABO", "note": "£25 credit, and around £1/kWh for exporting from a home battery"},
     {"name": "Monzo", "url": "https://join.monzo.com/c/8chg56v", "note": "£10 personal, up to £50 business"},
-    {"name": "Fuse Energy", "url": "https://www.fuseenergy.com", "note": "£100 bill credit each, with the friend code below"}
+    {"name": "Fuse Energy", "url": "https://www.fuseenergy.com", "note": "Referrrals currently paused, you can still join with my friend code below but we wont get a credit."}
   ],
   "alert": {"text": "Use friend code {code} when signing up to Fuse.", "code": "STEVE25217"}
 }
