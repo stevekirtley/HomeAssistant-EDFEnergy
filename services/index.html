@@ -897,6 +897,15 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#edfenergy_ukbook_free_energy_event" class="md-nav__link">
+    <span class="md-ellipsis">
+      edfenergy_uk.book_free_energy_event
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1525,6 +1534,15 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#edfenergy_ukbook_free_energy_event" class="md-nav__link">
+    <span class="md-ellipsis">
+      edfenergy_uk.book_free_energy_event
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1817,6 +1835,46 @@
 </tr>
 </tbody>
 </table>
+<h3 id="edfenergy_ukbook_free_energy_event">edfenergy_uk.book_free_energy_event<a class="headerlink" href="#edfenergy_ukbook_free_energy_event" title="Permanent link">#</a></h3>
+<p>Books, or moves, your slot for a free energy event such as the Christmas 2026 free hours (eight free hours, taken as one of four fixed slots on Christmas Day or Boxing Day). EDF hold one slot per event, so booking a different slot replaces the earlier choice; there is nothing separate to cancel. The booked slot appears in the <a href="../entities/free_electricity/">free electricity calendar</a>, the session sensors and the session events, and the <a href="../entities/free_electricity/#free-energy-event">free energy event sensor</a> lists the slots on offer.</p>
+<p>Name the slot either by EDF's slot id or by its local date and start time. The event id can be left out when only one event is on offer.</p>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Optional</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>data.account_id</code></td>
+<td><code>yes</code></td>
+<td>The EDF Energy account number to book against. Required if more than one account is set up, since this changes a real booking.</td>
+</tr>
+<tr>
+<td><code>data.event_id</code></td>
+<td><code>yes</code></td>
+<td>Which event, as EDF name it (e.g. <code>christmas</code>). Required only if more than one event is on offer.</td>
+</tr>
+<tr>
+<td><code>data.slot_id</code></td>
+<td><code>yes</code></td>
+<td>EDF's id for the slot (e.g. <code>SLOT-christmas-2026-12-26-08-16</code>), as listed on the sensor.</td>
+</tr>
+<tr>
+<td><code>data.date</code></td>
+<td><code>yes</code></td>
+<td>The slot's date (e.g. <code>2026-12-26</code>), if not giving a slot id.</td>
+</tr>
+<tr>
+<td><code>data.start_time</code></td>
+<td><code>yes</code></td>
+<td>The slot's local start time (e.g. <code>08:00</code>), if not giving a slot id.</td>
+</tr>
+</tbody>
+</table>
+<p>Returns <code>event_id</code> and <code>slot_id</code> as EDF confirmed them.</p>
 <h2 id="power-perks">Power Perks<a class="headerlink" href="#power-perks" title="Permanent link">#</a></h2>
 <h3 id="edfenergy_ukregister_power_perks_session">edfenergy_uk.register_power_perks_session<a class="headerlink" href="#edfenergy_ukregister_power_perks_session" title="Permanent link">#</a></h3>
 <p>Records a Flextras Power Perks free electricity session so it appears in the <a href="../entities/free_electricity/">free electricity calendar</a>, the session sensors and the session events, exactly like a session picked up automatically.</p>

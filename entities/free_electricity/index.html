@@ -625,6 +625,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#free-energy-event" class="md-nav__link">
+    <span class="md-ellipsis">
+      Free Energy Event
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#power-perks-session-feed" class="md-nav__link">
     <span class="md-ellipsis">
       Power Perks session feed
@@ -1233,6 +1242,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#free-energy-event" class="md-nav__link">
+    <span class="md-ellipsis">
+      Free Energy Event
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#power-perks-session-feed" class="md-nav__link">
     <span class="md-ellipsis">
       Power Perks session feed
@@ -1316,6 +1334,76 @@
 <h2 id="free-electricity-session-events">Free Electricity Session Events<a class="headerlink" href="#free-electricity-session-events" title="Permanent link">#</a></h2>
 <p><code>event.edf_energy_{{ACCOUNT_ID}}_free_electricity_session_events</code></p>
 <p>Fires whenever the set of sessions changes, and hourly as a heartbeat. Its <code>events</code> attribute lists today's and upcoming sessions in the same shape as the upstream Octopus Energy integration, so tools built for that, such as Predbat, work unchanged. <code>free_electricity_windows</code> carries the last 60 days of history for the panel.</p>
+<h2 id="free-energy-event">Free Energy Event<a class="headerlink" href="#free-energy-event" title="Permanent link">#</a></h2>
+<p><code>sensor.edf_energy_{{ACCOUNT_ID}}_free_energy_event</code></p>
+<p>EDF's free energy events are one-off blocks of free electricity booked into a fixed slot. The first is Christmas 2026: eight free hours, as one of four slots (midnight to 8am or 8am to 4pm, on Christmas Day or Boxing Day), bookable in the app until 11:59pm on 23 December. The booked slot is published through the sessions feed above like any other free electricity, so the calendar, the session sensors and the session events all carry it, with <code>free_energy_event</code> as the source.</p>
+<p>The state is when the booked slot starts, or unknown if nothing is booked or no event is on offer. The slot can be booked or moved from Home Assistant with the <a href="../../services/#edfenergy_ukbook_free_energy_event"><code>book_free_energy_event</code></a> action, or from the Perks tab of the panel.</p>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>active</code></td>
+<td><code>boolean</code></td>
+<td>Whether EDF currently have an event on offer</td>
+</tr>
+<tr>
+<td><code>event_id</code></td>
+<td><code>string</code></td>
+<td>EDF's id for the event (e.g. <code>christmas</code>)</td>
+</tr>
+<tr>
+<td><code>title</code></td>
+<td><code>string</code></td>
+<td>The event's title as the app shows it</td>
+</tr>
+<tr>
+<td><code>booking_status</code></td>
+<td><code>string</code></td>
+<td>EDF's booking status (e.g. <code>BOOKED</code>)</td>
+</tr>
+<tr>
+<td><code>selected_slot_id</code></td>
+<td><code>string</code></td>
+<td>EDF's id for the booked slot</td>
+</tr>
+<tr>
+<td><code>start</code></td>
+<td><code>datetime</code></td>
+<td>When the booked slot starts</td>
+</tr>
+<tr>
+<td><code>end</code></td>
+<td><code>datetime</code></td>
+<td>When the booked slot ends</td>
+</tr>
+<tr>
+<td><code>change_deadline</code></td>
+<td><code>string</code></td>
+<td>EDF's wording of when changes close</td>
+</tr>
+<tr>
+<td><code>terms_url</code></td>
+<td><code>string</code></td>
+<td>The event's terms and conditions</td>
+</tr>
+<tr>
+<td><code>slots</code></td>
+<td><code>list</code></td>
+<td>Every slot on offer, each with <code>slot_id</code>, <code>day_label</code>, <code>date</code>, <code>start_time</code>, <code>end_time</code> and <code>status</code></td>
+</tr>
+<tr>
+<td><code>events</code></td>
+<td><code>list</code></td>
+<td>The ids of every event on offer</td>
+</tr>
+</tbody>
+</table>
 <h2 id="power-perks-session-feed">Power Perks session feed<a class="headerlink" href="#power-perks-session-feed" title="Permanent link">#</a></h2>
 <p>EDF announce Power Perks sessions by text message only — they are not in any EDF API — so the times are published as a feed that the integration checks every 15 minutes. Requests carry only the integration version; no account details are sent.</p>
 <p>The feed is on by default. Untick <strong>Use the Power Perks session feed</strong> in the integration options to stop the checks. Sessions already known but not yet started are removed when you turn it off.</p>
@@ -1337,11 +1425,11 @@
   <span class="md-source-file__fact">
     <span class="md-icon" title="Contributors">
       
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 4a4 4 0 0 1 4 4 4 4 0 0 1-4 4 4 4 0 0 1-4-4 4 4 0 0 1 4-4m0 10c4.42 0 8 1.79 8 4v2H4v-2c0-2.21 3.58-4 8-4"/></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 5.5A3.5 3.5 0 0 1 15.5 9a3.5 3.5 0 0 1-3.5 3.5A3.5 3.5 0 0 1 8.5 9 3.5 3.5 0 0 1 12 5.5M5 8c.56 0 1.08.15 1.53.42-.15 1.43.27 2.85 1.13 3.96C7.16 13.34 6.16 14 5 14a3 3 0 0 1-3-3 3 3 0 0 1 3-3m14 0a3 3 0 0 1 3 3 3 3 0 0 1-3 3c-1.16 0-2.16-.66-2.66-1.62a5.54 5.54 0 0 0 1.13-3.96c.45-.27.97-.42 1.53-.42M5.5 18.25c0-2.07 2.91-3.75 6.5-3.75s6.5 1.68 6.5 3.75V20h-13zM0 20v-1.5c0-1.39 1.89-2.56 4.45-2.9-.59.68-.95 1.62-.95 2.65V20zm24 0h-3.5v-1.75c0-1.03-.36-1.97-.95-2.65 2.56.34 4.45 1.51 4.45 2.9z"/></svg>
       
     </span>
     <nav>
-      stevekirtley
+      stevekirtley, stevekirtley
     </nav>
   </span>
 
