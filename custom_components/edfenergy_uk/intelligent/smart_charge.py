@@ -114,7 +114,7 @@ class EDFEnergyIntelligentSmartCharge(CoordinatorEntity, SwitchEntity, EDFEnergy
     state = await self.async_get_last_state()
 
     if state is not None:
-      self._state = None if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN) else state.state
+      self._state = None if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN) else state.state.lower() == 'on'
       self._attributes = dict_to_typed_dict(state.attributes)
     
     if (self._state is None):
