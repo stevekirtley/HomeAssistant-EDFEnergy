@@ -196,6 +196,11 @@
               costId: point.is_export
                 ? `edf_energy:electricity_${serial}_${point.mpan}_export_previous_accumulative_cost`
                 : `edf_energy:electricity_${serial}_${point.mpan}_previous_accumulative_cost_includingsc`,
+              // The same cost without the standing charge. The difference between the two
+              // is the standing charge itself, which the rate bands can't give exactly.
+              energyCostId: point.is_export
+                ? null
+                : `edf_energy:electricity_${serial}_${point.mpan}_previous_accumulative_cost`,
             });
           }
         }
@@ -274,6 +279,9 @@
           splitIds.push({ type: split.type, id: isCost ? split.id : split.costId,
                           measure: isCost ? 'usage' : 'cost' });
         }
+      const energyCostIds = isCost
+        ? streams.filter(s => s.kind === 'import' && s.energyCostId).map(s => s.energyCostId)
+        : [];
       const token = ++this._fetchToken;
       this._loading = true;
       this._error = null;
@@ -285,7 +293,7 @@
           type: 'recorder/statistics_during_period',
           start_time: range.start.toISOString(),
           end_time: range.end.toISOString(),
-          statistic_ids: [...ids, ...splitIds.map(s => s.id)],
+          statistic_ids: [...ids, ...splitIds.map(s => s.id), ...energyCostIds],
           period: range.bucket,
           // "change" is the movement within each bucket. Asking for "sum" instead would
           // hand back a running total that has to be differenced, and the first bucket of
@@ -320,8 +328,13 @@
         const totals = into[split.type] || (into[split.type] = new Array(categories.length).fill(0));
         this._bucket(rows, categories, range, totals);
       }
+      let energyCost = null;
+      if (energyCostIds.length && energyCostIds.every(id => (stats[id] || []).length)) {
+        energyCost = new Array(categories.length).fill(0);
+        for (const id of energyCostIds) this._bucket(stats[id], categories, range, energyCost);
+      }
       const segments = byKind.import
-        ? this._assessSplit(byKind.import, bySegment, isCost)
+        ? this._assessSplit(byKind.import, bySegment, isCost, energyCost)
         : null;
       const freeTypes = segments
         ? this._freeSegments(
@@ -451,8 +464,13 @@
      *
      *  In the cost view the total carries the standing charge and the rate series do not,
      *  so what is left over becomes a segment of its own rather than a discrepancy.
+     *
+     *  Where the cost without the standing charge is to hand, the standing charge is the
+     *  difference between that and the total, and the rate bands are scaled to fill the
+     *  rest. Taking it as whatever the bands left over instead made it wobble by a penny
+     *  or two from day to day, since each band is rounded on its own.
      */
-    _assessSplit(totals, bySegment, isCost) {
+    _assessSplit(totals, bySegment, isCost, energyCost = null) {
       const present = SEGMENT_ORDER.filter(t => t !== 'standing' && bySegment[t]);
       if (!present.length) return null;
 
@@ -467,7 +485,11 @@
         // Proportional, since a year of kWh and a single day are not owed the same absolute
         // accuracy, with a floor so buckets near zero are not held to an impossible standard.
         const tolerance = Math.max(0.05, Math.abs(total) * 0.005);
-        if (isCost) {
+        if (isCost && energyCost) {
+          const energy = energyCost[i];
+          if (segs <= 0 || Math.abs(energy - segs) > tolerance) return null;
+          standing[i] = Math.max(total - energy, 0);
+        } else if (isCost) {
           // The rate series have to account for the usage, leaving the standing charge. A
           // bucket where they came back empty would hand the whole bar to the standing
           // charge, which is nonsense, so that fails here rather than being drawn.
@@ -481,7 +503,14 @@
       if (!anything) return null;
 
       const out = {};
-      for (const type of present) out[type] = bySegment[type];
+      for (const type of present) {
+        out[type] = isCost && energyCost
+          ? bySegment[type].map((v, i) => {
+              const segs = present.reduce((a, t) => a + bySegment[t][i], 0);
+              return segs > 0 ? v * energyCost[i] / segs : v;
+            })
+          : bySegment[type];
+      }
       if (isCost && standing.some(v => v > 0.005)) out.standing = standing;
       return out;
     }
