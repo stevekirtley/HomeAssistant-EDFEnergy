@@ -480,6 +480,13 @@
       background: var(--divider-color, #e0e0e0); color: var(--secondary-text-color);
       white-space: nowrap;
     }
+    .pill-cancelled {
+      font-size: 0.72em; font-weight: 600; text-transform: uppercase;
+      letter-spacing: 0.04em; padding: 2px 7px; border-radius: 10px;
+      background: var(--label-badge-red, #df4c1e); color: #fff; white-space: nowrap;
+    }
+    .row.cancelled .title, .row.cancelled .money { opacity: 0.55; }
+    .row.cancelled .money { text-decoration: line-through; }
     .pill-upcoming {
       font-size: 0.72em; font-weight: 600; text-transform: uppercase;
       letter-spacing: 0.04em; padding: 2px 7px; border-radius: 10px;
@@ -2686,16 +2693,25 @@
       // A referral counts as paid once EDF put a payment date on it; the status text is a
       // display string and reads differently between schemes, so the date is the safer test.
       const isPaid = r => !!r.payment_date || (r.status || '').toLowerCase() === 'paid';
+      // A switch that fell through stays on EDF's list, and in their own count and total,
+      // with a reward that will never be paid. It is shown in the list but counted nowhere.
+      const isCancelled = r => /cancel/i.test(r.status || '');
       const sumRewards = list => list.reduce((total, r) => total + (Number(r.reward) || 0), 0);
-      const paidList = referrals.filter(isPaid);
-      const pendingList = referrals.filter(r => !isPaid(r));
+      const cancelledList = referrals.filter(isCancelled);
+      const live = referrals.filter(r => !isCancelled(r));
+      const paidList = live.filter(isPaid);
+      const pendingList = live.filter(r => !isPaid(r));
       // EDF's own total is everything the link has earned, settled or not, so it is the two
       // figures added together rather than what has landed - any account with sign ups still
       // switching reads higher than what has been paid. The split only comes from the rows,
       // and the total is kept to show alongside them.
       const paidTotal = sumRewards(paidList);
       const expectedTotal = sumRewards(pendingList);
-      const schemeTotal = this._referrals?.total_earned;
+      const cancelledTotal = sumRewards(cancelledList);
+      const schemeTotal = this._referrals?.total_earned != null
+        ? this._referrals.total_earned - cancelledTotal
+        : null;
+      const joined = (this._referrals?.total ?? referrals.length) - cancelledList.length;
 
       return `
         <div class="card">
@@ -2711,7 +2727,7 @@
                 <div class="figures">
                   <div class="figure">
                     <div class="label">Joined on your link</div>
-                    <div class="amount">${this._referrals.total ?? referrals.length}</div>
+                    <div class="amount">${joined}</div>
                     <div class="sub">${scheme?.code ? esc(scheme.code) : ''}</div>
                   </div>
                   <div class="figure">
@@ -2719,6 +2735,7 @@
                     <div class="amount">${money(schemeTotal ?? paidTotal + expectedTotal)}</div>
                     <div class="sub split"><span>${money(paidTotal)} paid</span><span>${paidList.length}</span></div>
                     <div class="sub split"><span>${money(expectedTotal)} pending</span><span>${pendingList.length}</span></div>
+                    ${cancelledList.length ? `<div class="sub split"><span>${money(cancelledTotal)} cancelled, not counted</span><span>${cancelledList.length}</span></div>` : ''}
                   </div>
                   ${scheme ? `
                     <div class="figure">
@@ -2741,7 +2758,7 @@
               ${referrals.length === 0
                 ? '<div class="empty">Nobody has joined on your link yet.</div>'
                 : referrals.map(r => `
-                    <div class="row">
+                    <div class="row${isCancelled(r) ? ' cancelled' : ''}">
                       <div class="main">
                         <div class="title">${esc(r.name || 'Unnamed')}</div>
                         <div class="sub">
@@ -2750,7 +2767,7 @@
                         </div>
                       </div>
                       <div class="figure-right"><div class="money">${money(r.reward)}</div></div>
-                      <span class="${(r.status || '').toLowerCase() === 'paid' ? 'pill-live' : 'pill-past'}">${esc(r.status || 'Pending')}</span>
+                      <span class="${isCancelled(r) ? 'pill-cancelled' : (r.status || '').toLowerCase() === 'paid' ? 'pill-live' : 'pill-past'}">${esc(r.status || 'Pending')}</span>
                     </div>`).join('')
               }`
           }
