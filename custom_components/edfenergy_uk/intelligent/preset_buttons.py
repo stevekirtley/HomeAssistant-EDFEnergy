@@ -1,4 +1,9 @@
-"""The preset buttons themselves. See intelligent/presets.py for why they exist."""
+"""The preset buttons themselves. See intelligent/presets.py for why they exist.
+
+Named to be found in the Home Assistant app's entity picker, where they sit among every
+entity in the house: each starts with EDF and says which setting it changes, and is still
+short enough for a car screen tile.
+"""
 import logging
 
 from homeassistant.components.button import ButtonEntity
@@ -59,7 +64,7 @@ class EDFEnergyIntelligentChargeTargetPreset(_PresetButton):
   def __init__(self, hass: HomeAssistant, device, value: int):
     self._value = value
     super().__init__(hass, device, charge_target_preset_unique_id(device.id, value),
-                     f"Charge {value}%", "mdi:battery-charging")
+                     f"EDF Charge Target {value}%", "mdi:battery-charging")
 
   def _service_data(self) -> dict:
     return {"value": self._value}
@@ -73,7 +78,7 @@ class EDFEnergyIntelligentReadyByPreset(_PresetButton):
   def __init__(self, hass: HomeAssistant, device, value: str):
     self._value = value
     super().__init__(hass, device, ready_by_preset_unique_id(device.id, value),
-                     f"Ready by {value}", "mdi:clock-check-outline")
+                     f"EDF Ready By {value}", "mdi:clock-check-outline")
 
   def _service_data(self) -> dict:
     return {"option": self._value}

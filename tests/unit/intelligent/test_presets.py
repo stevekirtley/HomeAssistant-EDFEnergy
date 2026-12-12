@@ -232,7 +232,7 @@ def test_a_button_for_each_preset(registry):
   entities = button_platform._preset_buttons(
     hass_with(device("dev1", FULL)), entry_with("60, 80", "07:00"), ACCOUNT_ID)
 
-  assert [e.name for e in entities] == ["Charge 60%", "Charge 80%", "Ready by 07:00"]
+  assert [e.name for e in entities] == ["EDF Charge Target 60%", "EDF Charge Target 80%", "EDF Ready By 07:00"]
   assert entities[0].unique_id == charge_target_preset_unique_id("dev1", 60)
   assert entities[2].unique_id == ready_by_preset_unique_id("dev1", "07:00")
 
