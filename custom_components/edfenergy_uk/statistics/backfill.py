@@ -25,13 +25,14 @@ Deliberately conservative:
     leave the dashboard worse off than leaving the gap.
 """
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import get_last_statistics
 from homeassistant.core import HomeAssistant
 from homeassistant.util.dt import as_local, as_utc
 
+from ..coordinators import get_meter_active_window
 from ..const import GAP_MAXIMUM_AGE, GAP_MINIMUM_AGE, GAP_RETENTION_DAYS, STATISTICS_SOURCE
 from .gaps import (
   assess_statistic_gap,
@@ -79,15 +80,51 @@ async def async_get_last_statistic_start(hass: HomeAssistant, statistic_id: str)
   return as_utc(start)
 
 
+def get_meter_days(account_info, mpxn: str | None, serial_number: str | None,
+                   is_electricity: bool = True) -> tuple[date | None, date | None]:
+  """The first and last local day the meter was fitted, either end None if open (issue #62).
+
+  A meter swapped for another on the same point has nothing to give after it came out, and
+  nothing before it went in, so neither side of that is a gap.
+  """
+  if account_info is None or mpxn is None or serial_number is None:
+    return (None, None)
+
+  start, end = get_meter_active_window(account_info, mpxn, serial_number, is_electricity)
+  first_day = as_local(start).date() if start is not None else None
+  # The end is local midnight at the start of the successor's first day, and exclusive.
+  last_day = as_local(end).date() - timedelta(days=1) if end is not None else None
+  return (first_day, last_day)
+
+
+def _within_meter(supply_start: date | None, supply_end: date | None,
+                  meter_days: tuple[date | None, date | None]) -> tuple[date | None, date | None]:
+  """The supply window narrowed to the days this meter was fitted.
+
+  The agreement belongs to the meter point, so it starts long before a replacement meter
+  went in. Statistics left from before the meter was fitted would otherwise make the days
+  between them and the first real reading look like missing data.
+  """
+  first_day, last_day = meter_days
+  if first_day is not None and (supply_start is None or first_day > supply_start):
+    supply_start = first_day
+  if last_day is not None and (supply_end is None or last_day < supply_end):
+    supply_end = last_day
+  return (supply_start, supply_end)
+
+
 async def async_get_first_missing_day(
   hass: HomeAssistant,
   statistic_id: str,
   current: datetime,
   max_days: int = BACKFILL_MAX_DAYS,
+  meter_last_day: date | None = None,
 ) -> str | None:
   """The first day with no statistics, as YYYY-MM-DD, or None if there is nothing to do.
 
   `current` is now, passed in so this can be tested without freezing the clock.
+  `meter_last_day` is the last day a replaced meter was fitted. Its statistics stop there
+  for good, so it is never behind after that, however long ago it was.
   """
   last_start = await async_get_last_statistic_start(hass, statistic_id)
   if last_start is None:
@@ -99,6 +136,8 @@ async def async_get_first_missing_day(
   last_day = as_local(last_start).date()
   # Yesterday is the newest day the normal path would have written.
   newest_complete_day = (as_local(current) - timedelta(days=1)).date()
+  if meter_last_day is not None and meter_last_day < newest_complete_day:
+    newest_complete_day = meter_last_day
 
   gap = (newest_complete_day - last_day).days
   if gap < BACKFILL_MINIMUM_GAP_DAYS:
@@ -146,11 +185,14 @@ async def async_get_earliest_missing_day(
   however old it is, which is what the Usage tab's button does when somebody wants another
   go at a day we had given up on.
   """
-  trailing = await async_get_first_missing_day(hass, statistic_id, current, max_days)
+  meter_days = get_meter_days(account_info, mpan, serial_number)
+  trailing = await async_get_first_missing_day(hass, statistic_id, current, max_days,
+                                               meter_last_day=meter_days[1])
 
   interior = None
   if mpan is not None and serial_number is not None:
-    supply_start, supply_end = supply_window(_agreements_for(account_info, mpan))
+    supply_start, supply_end = _within_meter(*supply_window(_agreements_for(account_info, mpan)),
+                                             meter_days)
     full_id = statistic_id if ":" in statistic_id else f"{STATISTICS_SOURCE}:{statistic_id}"
     gaps = await async_find_gaps(hass, full_id.lower(), current, retention_in_days,
                                  supply_start, supply_end)
@@ -202,7 +244,8 @@ async def async_record_outstanding_gaps(
   EDF could not supply - nothing the integration can do anything about, and so the only kind
   of gap worth putting in front of the user.
   """
-  supply_start, supply_end = supply_window(_agreements_for(account_info, mpan))
+  supply_start, supply_end = _within_meter(*supply_window(_agreements_for(account_info, mpan)),
+                                           get_meter_days(account_info, mpan, serial_number))
   full_id = statistic_id if ":" in statistic_id else f"{STATISTICS_SOURCE}:{statistic_id}"
 
   gaps = await async_find_gaps(hass, full_id.lower(), current, retention_in_days,

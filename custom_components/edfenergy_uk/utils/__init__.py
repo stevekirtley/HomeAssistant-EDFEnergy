@@ -304,3 +304,11 @@ def private_rates_to_target_timeframe_data(rates: list):
     new_rates.append(new_rate)
 
   return new_rates
+
+def clamp_to_meter_window(items, meter_active_from: datetime | None, meter_active_to: datetime | None):
+  """Drop the readings that fall outside the time the meter was fitted."""
+  if items is None or (meter_active_from is None and meter_active_to is None):
+    return items
+  return [item for item in items
+          if (meter_active_from is None or as_utc(item["start"]) >= meter_active_from)
+          and (meter_active_to is None or as_utc(item["end"]) <= meter_active_to)]

@@ -9,7 +9,7 @@ from homeassistant.const import (
   UnitOfVolume
 )
 
-from homeassistant.util.dt import now
+from homeassistant.util.dt import as_local, now
 
 from ..api_client import EDFEnergyApiClient
 from ..const import DATA_ACCOUNT, DOMAIN, REGEX_DATE
@@ -23,8 +23,36 @@ from .cost import (async_import_external_statistics_from_cost,
                   get_gas_cost_statistic_name, get_gas_cost_statistic_unique_id)
 from ..electricity import calculate_electricity_consumption_and_cost
 from ..gas import calculate_gas_consumption_and_cost
-from ..coordinators import get_electricity_meter_active_window, get_electricity_meter_tariff, get_gas_meter_tariff
+from ..coordinators import get_electricity_meter_active_window, get_electricity_meter_tariff, get_gas_meter_active_window, get_gas_meter_tariff
 from ..utils import get_local_day_start
+
+def get_refresh_range(start_date: str, meter_active_from, meter_active_to):
+  """The local days to refresh, as (first day, first period start, end), end None if open.
+
+  Clamped to the time the meter was fitted (issue #62). EDF answer a meter's own consumption
+  endpoint with zero readings for days before it was fitted, and each of those was imported
+  as a day of nothing plus a standing charge. A day after the meter came out belongs to its
+  successor, so the refresh stops there too. The end is exclusive, and if the meter was out
+  before the first day the range is empty (first period start >= end).
+  """
+  day = date.fromisoformat(start_date)
+  period_from = get_local_day_start(day)
+  if meter_active_from is not None and period_from < meter_active_from:
+    period_from = meter_active_from
+    day = as_local(meter_active_from).date()
+  return (day, period_from, meter_active_to)
+
+def _describe_range(start_date: str, day: date, end, meter: str) -> str:
+  """The notification text, saying where the meter's own dates moved the range."""
+  if end is not None and get_local_day_start(day) >= end:
+    return (f"Nothing was refreshed for {meter}: it was replaced before {start_date}, so its "
+            f"readings from then on belong to the meter that replaced it.")
+  text = f"Consumption data from {day.isoformat()} for {meter} has finished"
+  if day.isoformat() != start_date:
+    text += f" (asked from {start_date}, but the meter was fitted on {day.isoformat()})"
+  if end is not None:
+    text += f". It was replaced on {as_local(end).date().isoformat()}, so the refresh stopped there"
+  return text
 
 async def async_refresh_previous_electricity_consumption_data(
   hass: HomeAssistant,
@@ -53,22 +81,22 @@ async def async_refresh_previous_electricity_consumption_data(
   if account_info is None:
     raise vol.Invalid(f"Failed to find account information")
   
+  # A day is a local day. Stepping from midnight UTC loses the first hour of the day the clocks
+  # go back, which is how the hole this fills got there in the first place.
+  meter_active_from, meter_active_to = get_electricity_meter_active_window(account_info, mpan, serial_number)
+  day, period_from, period_end = get_refresh_range(trimmed_date, meter_active_from, meter_active_to)
+  first_day = day
+
   if notify:
     persistent_notification.async_create(
       hass,
       title="Consumption data refreshing started",
-      message=f"Consumption data from {start_date} for electricity meter {serial_number}/{mpan} has started"
+      message=f"Consumption data from {first_day.isoformat()} for electricity meter {serial_number}/{mpan} has started"
     )
 
-  # A day is a local day. Stepping from midnight UTC loses the first hour of the day the clocks
-  # go back, which is how the hole this fills got there in the first place.
-  day = date.fromisoformat(trimmed_date)
-  period_from = get_local_day_start(day)
-
-  meter_active_from, meter_active_to = get_electricity_meter_active_window(account_info, mpan, serial_number)
   previous_consumption_result = None
   previous_cost_result= None
-  while period_from < now():
+  while period_from < now() and (period_end is None or period_from < period_end):
     day = day + timedelta(days=1)
     period_to = get_local_day_start(day)
 
@@ -133,7 +161,7 @@ async def async_refresh_previous_electricity_consumption_data(
     persistent_notification.async_create(
       hass,
       title="Consumption data refreshed",
-      message=f"Consumption data from {start_date} for electricity meter {serial_number}/{mpan} has finished"
+      message=_describe_range(trimmed_date, first_day, period_end, f"electricity meter {serial_number}/{mpan}")
     )
 
 async def async_refresh_previous_gas_consumption_data(
@@ -159,20 +187,22 @@ async def async_refresh_previous_gas_consumption_data(
   if account_info is None:
     raise vol.Invalid(f"Failed to find account information")
   
+  # See the electricity refresh - days are local days, inside the time the meter was fitted.
+  meter_active_from, meter_active_to = get_gas_meter_active_window(account_info, mprn, serial_number)
+  day, period_from, period_end = get_refresh_range(trimmed_date, meter_active_from, meter_active_to)
+  first_day = day
+
   if notify:
     persistent_notification.async_create(
       hass,
       title="Consumption data refreshing started",
-      message=f"Consumption data from {start_date} for gas meter {serial_number}/{mprn} has started"
+      message=f"Consumption data from {first_day.isoformat()} for gas meter {serial_number}/{mprn} has started"
     )
-  
-  # See the electricity refresh - days are local days.
-  day = date.fromisoformat(trimmed_date)
-  period_from = get_local_day_start(day)
+
   previous_m3_consumption_result = None
   previous_kwh_consumption_result = None
   previous_cost_result = None
-  while period_from < now():
+  while period_from < now() and (period_end is None or period_from < period_end):
     day = day + timedelta(days=1)
     period_to = get_local_day_start(day)
 
@@ -185,7 +215,7 @@ async def async_refresh_previous_gas_consumption_data(
       )
       return
 
-    consumption_data = await client.async_get_gas_consumption(mprn, serial_number, period_from, period_to)
+    consumption_data = await client.async_get_gas_consumption(mprn, serial_number, period_from, period_to, meter_active_from=meter_active_from, meter_active_to=meter_active_to)
     rates = await client.async_get_gas_rates(tariff.product, tariff.code, period_from, period_to)
 
     standing_charge_data = await client.async_get_gas_standing_charge(tariff.product, tariff.code, period_from, period_to)
@@ -246,5 +276,5 @@ async def async_refresh_previous_gas_consumption_data(
     persistent_notification.async_create(
       hass,
       title="Consumption data refreshed",
-      message=f"Consumption data from {start_date} for gas meter {serial_number}/{mprn} has finished"
+      message=_describe_range(trimmed_date, first_day, period_end, f"gas meter {serial_number}/{mprn}")
     )

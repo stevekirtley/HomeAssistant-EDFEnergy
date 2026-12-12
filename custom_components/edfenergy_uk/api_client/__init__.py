@@ -13,6 +13,7 @@ from homeassistant.util.dt import (as_utc, now, as_local, parse_datetime, parse_
 from ..const import INTEGRATION_VERSION, INTELLIGENT_DEVICE_KIND_ELECTRIC_VEHICLE_CHARGERS
 
 from ..utils import (
+  clamp_to_meter_window,
   is_day_night_tariff,
 )
 
@@ -1778,9 +1779,11 @@ class EDFEnergyApiClient:
   async def async_get_electricity_consumption(self, mpan: str, serial_number: str, period_from: datetime | None = None, period_to: datetime | None = None, page_size: int | None = None, is_export: bool = False, meter_active_from: datetime | None = None, meter_active_to: datetime | None = None):
     """Get the current electricity consumption
 
-    meter_active_from/meter_active_to bound the meter point fallback to the time this meter
-    was the one fitted. Those readings carry no serial number, so without the bounds every
-    meter ever listed on the point is handed the same readings (issue #62).
+    meter_active_from/meter_active_to bound the readings to the time this meter was the one
+    fitted (issue #62). The meter point fallback carries no serial number, so without the
+    bounds every meter ever listed on the point is handed the same readings. The meter's own
+    endpoint answers with zeros for days before it was fitted, which would otherwise be
+    imported as real days and given a standing charge.
     """
 
     try:
@@ -1819,6 +1822,7 @@ class EDFEnergyApiClient:
               _LOGGER.debug(f'Skipping gas consumption item due to outside requested scope - period_from: {period_from}; period_to: {period_to}; item: {item}; mpan: {mpan}; serial_number: {serial_number}')
           
           results.sort(key=self.__get_interval_end)
+          results = clamp_to_meter_window(results, meter_active_from, meter_active_to)
           if len(results) > 0:
             return results
 
@@ -1890,8 +1894,8 @@ class EDFEnergyApiClient:
       _LOGGER.warning(f'Failed to connect. Timeout of {self._timeout} exceeded.')
       raise TimeoutException()
 
-  async def async_get_gas_consumption(self, mprn: str, serial_number: str, period_from: datetime | None = None, period_to: datetime | None = None, page_size: int | None = None):
-    """Get the current gas rates"""
+  async def async_get_gas_consumption(self, mprn: str, serial_number: str, period_from: datetime | None = None, period_to: datetime | None = None, page_size: int | None = None, meter_active_from: datetime | None = None, meter_active_to: datetime | None = None):
+    """Get gas consumption. meter_active_from/meter_active_to work as they do for electricity."""
     
     try:
       request_context = "gas-consumption"
@@ -1927,7 +1931,7 @@ class EDFEnergyApiClient:
               _LOGGER.debug(f'Skipping gas consumption item due to outside requested scope - period_from: {period_from}; period_to: {period_to}; item: {item}; mprn: {mprn}; serial_number: {serial_number}')
 
           results.sort(key=self.__get_interval_end)
-          return results
+          return clamp_to_meter_window(results, meter_active_from, meter_active_to)
         
         return None
     except TimeoutError:

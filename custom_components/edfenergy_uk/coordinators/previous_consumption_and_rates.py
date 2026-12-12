@@ -31,7 +31,7 @@ from ..utils import Tariff, get_expected_slots_in_day, private_rates_to_public_r
 
 from ..intelligent import adjust_intelligent_rates, is_intelligent_product
 from ..coordinators.intelligent_dispatches import IntelligentDispatchesCoordinatorResult
-from . import BaseCoordinatorResult, get_electricity_meter_active_window, get_electricity_meter_tariff, get_gas_meter_tariff, is_meter_in_account
+from . import BaseCoordinatorResult, get_electricity_meter_active_window, get_gas_meter_active_window, get_electricity_meter_tariff, get_gas_meter_tariff, is_meter_in_account
 from ..utils.rate_information import get_min_max_average_rates
 from ..coordinators.intelligent_device import IntelligentDeviceCoordinatorResult
 
@@ -218,7 +218,8 @@ async def async_fetch_consumption_and_rates(
 
                 _LOGGER.debug(f"Rates adjusted: {rate_data}; device id: {key} dispatches: {item.dispatches.to_dict()}")
       else:
-        consumption_data = await client.async_get_gas_consumption(identifier, serial_number, page_size=CONSUMPTION_PAGE_SIZE)
+        meter_active_from, meter_active_to = get_gas_meter_active_window(account_info, identifier, serial_number)
+        consumption_data = await client.async_get_gas_consumption(identifier, serial_number, page_size=CONSUMPTION_PAGE_SIZE, meter_active_from=meter_active_from, meter_active_to=meter_active_to)
         latest_consumption_timestamp = get_latest_consumption_timestamp(consumption_data, latest_consumption_timestamp)
         consumption_data = get_latest_day(consumption_data)
 

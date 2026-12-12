@@ -154,19 +154,25 @@ def is_meter_in_account(account_info, target_mpxn: str, target_serial_number: st
 
   return False
 
-def get_electricity_meter_active_window(account_info, target_mpan: str, target_serial_number: str) -> tuple[datetime | None, datetime | None]:
+def get_meter_active_window(account_info, target_mpxn: str, target_serial_number: str, is_electricity: bool) -> tuple[datetime | None, datetime | None]:
   """When this meter was the one on its meter point, as UTC datetimes, either end None if open.
 
+  The start is local midnight on the day it was fitted and the end, which is exclusive, is
+  local midnight on the day the next meter on the point was fitted, or the day after its
+  activeTo if EDF give one and no successor is listed.
+
   Readings taken by meter point rather than by meter carry no serial number, so after a meter
-  exchange both the old and the new meter would be handed the same readings (issue #62). The
-  old meter stops where the next one on the point starts, or the day after its activeTo if
-  EDF give one and no successor is listed.
+  exchange both the old and the new meter would be handed the same readings (issue #62). EDF
+  also answer a meter's own consumption endpoint with zero readings for days before it was
+  fitted, which left a standing charge on every one of those days.
   """
   if account_info is None:
     return (None, None)
 
-  for point in account_info.get("electricity_meter_points") or []:
-    if point.get("mpan") != target_mpan:
+  points_key = "electricity_meter_points" if is_electricity else "gas_meter_points"
+  identifier_key = "mpan" if is_electricity else "mprn"
+  for point in account_info.get(points_key) or []:
+    if point.get(identifier_key) != target_mpxn:
       continue
 
     meters = point.get("meters") or []
@@ -193,6 +199,14 @@ def get_electricity_meter_active_window(account_info, target_mpan: str, target_s
     return (start, end)
 
   return (None, None)
+
+def get_electricity_meter_active_window(account_info, target_mpan: str, target_serial_number: str) -> tuple[datetime | None, datetime | None]:
+  """get_meter_active_window for an electricity meter."""
+  return get_meter_active_window(account_info, target_mpan, target_serial_number, True)
+
+def get_gas_meter_active_window(account_info, target_mprn: str, target_serial_number: str) -> tuple[datetime | None, datetime | None]:
+  """get_meter_active_window for a gas meter."""
+  return get_meter_active_window(account_info, target_mprn, target_serial_number, False)
 
 def get_gas_meter_tariff(current: datetime, account_info, target_mprn: str, target_serial_number: str):
   if len(account_info["gas_meter_points"]) > 0:

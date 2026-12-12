@@ -31,7 +31,8 @@ from ..coordinators.previous_consumption_and_rates import PreviousConsumptionCoo
 from ..api_client import EDFEnergyApiClient
 from ..statistics.consumption import async_import_external_statistics_from_consumption, get_gas_consumption_statistic_unique_id
 from ..statistics.refresh import async_refresh_previous_gas_consumption_data
-from ..statistics.backfill import async_get_first_missing_day
+from ..statistics.backfill import async_get_first_missing_day, get_meter_days
+from ..const import DATA_ACCOUNT, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -190,10 +191,16 @@ class EDFEnergyPreviousAccumulativeGasConsumptionCubicMeters(CoordinatorEntity, 
     In the background: it talks to EDF a day at a time and startup must not wait for it.
     """
     try:
+      account_result = self._hass.data[DOMAIN][self._account_id].get(DATA_ACCOUNT)
+      _, meter_last_day = get_meter_days(
+        account_result.account if account_result is not None else None,
+        self._mprn, self._serial_number, is_electricity=False,
+      )
       start_date = await async_get_first_missing_day(
         self._hass,
         get_gas_consumption_statistic_unique_id(self._serial_number, self._mprn),
-        utcnow()
+        utcnow(),
+        meter_last_day=meter_last_day,
       )
       if start_date is None:
         return
