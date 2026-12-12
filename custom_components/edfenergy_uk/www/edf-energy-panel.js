@@ -283,6 +283,14 @@
       font-size: 0.95em; font-weight: 500; min-width: 36px; text-align: right;
       color: var(--primary-text-color);
     }
+    .slider-number-wrap { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+    .slider-number {
+      width: 4.2em; box-sizing: border-box; text-align: right;
+      border: 1px solid var(--divider-color, #e0e0e0); border-radius: 6px; padding: 5px 6px;
+      background: var(--input-fill-color, var(--secondary-background-color, #f5f5f5));
+      color: var(--primary-text-color); font: inherit; font-size: 0.95em; font-weight: 500;
+    }
+    .slider-number.invalid { border-color: var(--error-color, #db4437); }
 
     /* Time input */
     .time-input {
@@ -944,6 +952,25 @@
       this._hass.callService('switch', turnOn ? 'turn_on' : 'turn_off', { entity_id: entityId });
     }
 
+    _chargeTargetLimits(entity) {
+      const num = (v, fallback) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : fallback);
+      const a = entity?.attributes || {};
+      return { min: num(a.min, 10), max: num(a.max, 100), step: num(a.step, 1) };
+    }
+
+    // A typed target is checked here rather than left to the entity, which would only
+    // reject it with an error in the log.
+    _validChargeTarget(raw, entity) {
+      const { min, max, step } = this._chargeTargetLimits(entity);
+      const value = Number(String(raw ?? '').trim());
+      if (String(raw ?? '').trim() === '' || !Number.isFinite(value)) return { error: 'Enter a number' };
+      if (value < min || value > max) return { error: `Enter a target between ${min}% and ${max}%` };
+      // The entity wants a multiple of the step, counted from zero.
+      const steps = value / step;
+      if (Math.abs(steps - Math.round(steps)) > 1e-9) return { error: `The target must be in steps of ${step}%` };
+      return { value };
+    }
+
     _callNumber(entityId, value) {
       delete this._pending[entityId];
       this._hass.callService('number', 'set_value', { entity_id: entityId, value: String(value) });
@@ -1039,6 +1066,8 @@
         const e = hass.states[ids.chargeTarget];
         const current = parseFloat(e?.state) || 80;
         const val = this._pending[ids.chargeTarget] ?? current;
+        // The entity's own limits, so the slider and the box agree with what it will accept.
+        const { min, max, step } = this._chargeTargetLimits(e);
         rows.push(`
           <div class="control-row" style="flex-wrap:wrap;gap:8px">
             <div class="control-label">
@@ -1046,9 +1075,14 @@
               <div class="control-sub">Minimum state of charge to reach by ready-by time</div>
             </div>
             <div class="slider-group" style="width:100%">
-              <input type="range" min="10" max="100" step="1" value="${val}"
+              <input type="range" min="${min}" max="${max}" step="${step}" value="${val}"
                      data-entity="${esc(ids.chargeTarget)}" id="slider-charge-target">
-              <span class="slider-value" id="slider-charge-value">${val}%</span>
+              <span class="slider-number-wrap">
+                <input type="number" class="slider-number" id="input-charge-target" inputmode="numeric"
+                       min="${min}" max="${max}" step="${step}" value="${val}"
+                       aria-label="Charge target percentage">
+                <span>%</span>
+              </span>
               <button class="btn-apply" data-action="set-charge-target" data-entity="${esc(ids.chargeTarget)}">Set</button>
             </div>
           </div>
@@ -3651,18 +3685,37 @@
       });
 
       // ── Charge target slider (live label update, Set button to apply) ──────
+      // The slider and the box follow each other; the box is for typing an exact figure.
       const slider = root.getElementById('slider-charge-target');
-      const sliderVal = root.getElementById('slider-charge-value');
-      if (slider && sliderVal) {
+      const box = root.getElementById('input-charge-target');
+      if (slider && box) {
         slider.addEventListener('input', e => {
-          sliderVal.textContent = `${e.target.value}%`;
+          box.value = e.target.value;
+          box.classList.remove('invalid');
           this._pending[slider.dataset.entity] = e.target.value;
+        });
+        box.addEventListener('input', e => {
+          const check = this._validChargeTarget(e.target.value, this._hass.states[slider.dataset.entity]);
+          box.classList.toggle('invalid', !!check.error);
+          if (!check.error) slider.value = String(check.value);
+          this._pending[slider.dataset.entity] = e.target.value;
+        });
+        box.addEventListener('keydown', e => {
+          if (e.key === 'Enter') root.querySelector('[data-action="set-charge-target"]')?.click();
         });
       }
 
       root.querySelector('[data-action="set-charge-target"]')?.addEventListener('click', () => {
-        const val = root.getElementById('slider-charge-target')?.value;
-        if (val && ids.chargeTarget) this._callNumber(ids.chargeTarget, parseInt(val, 10));
+        if (!ids.chargeTarget) return;
+        const raw = root.getElementById('input-charge-target')?.value
+          ?? root.getElementById('slider-charge-target')?.value;
+        const check = this._validChargeTarget(raw, this._hass.states[ids.chargeTarget]);
+        if (check.error) {
+          root.getElementById('input-charge-target')?.classList.add('invalid');
+          this._toast(check.error);
+          return;
+        }
+        this._callNumber(ids.chargeTarget, check.value);
       });
 
       // ── Ready-by time select (Set button to apply) ────────────────────────
