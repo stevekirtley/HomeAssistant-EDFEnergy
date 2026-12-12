@@ -59,7 +59,7 @@ class EDFEnergyIntelligentChargeTargetPreset(_PresetButton):
   def __init__(self, hass: HomeAssistant, device, value: int):
     self._value = value
     super().__init__(hass, device, charge_target_preset_unique_id(device.id, value),
-                     f"Charge to {value}%", "mdi:battery-charging")
+                     f"Charge {value}%", "mdi:battery-charging")
 
   def _service_data(self) -> dict:
     return {"value": self._value}

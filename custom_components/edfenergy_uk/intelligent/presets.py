@@ -15,8 +15,8 @@ CHARGE_TARGET_MIN = 10
 CHARGE_TARGET_MAX = 100
 CHARGE_TARGET_STEP = 1
 
-# Enough to choose from without the car's screen turning into a wall of buttons.
-MAX_PRESETS = 6
+# Every whole ten per cent, or every ready-by time EDF offer, fits under this.
+MAX_PRESETS = 20
 
 
 def ready_by_options() -> list[str]:

@@ -58,9 +58,15 @@ def test_charge_targets_the_charger_would_refuse_are_rejected(text):
     parse_charge_target_presets(text)
 
 
+def test_every_ten_per_cent_and_every_ready_by_time_are_allowed():
+  assert parse_charge_target_presets(", ".join(str(v) for v in range(10, 101, 10))) == list(range(10, 101, 10))
+  assert parse_ready_by_presets(", ".join(ready_by_options())) == ready_by_options()
+  assert len(ready_by_options()) == 15
+
+
 def test_too_many_charge_targets_are_rejected():
   with pytest.raises(ValueError):
-    parse_charge_target_presets(", ".join(str(10 + i * 10) for i in range(MAX_PRESETS + 1)))
+    parse_charge_target_presets(", ".join(str(10 + i) for i in range(MAX_PRESETS + 1)))
 
 
 @pytest.mark.parametrize("text,expected", [
@@ -226,7 +232,7 @@ def test_a_button_for_each_preset(registry):
   entities = button_platform._preset_buttons(
     hass_with(device("dev1", FULL)), entry_with("60, 80", "07:00"), ACCOUNT_ID)
 
-  assert [e.name for e in entities] == ["Charge to 60%", "Charge to 80%", "Ready by 07:00"]
+  assert [e.name for e in entities] == ["Charge 60%", "Charge 80%", "Ready by 07:00"]
   assert entities[0].unique_id == charge_target_preset_unique_id("dev1", 60)
   assert entities[2].unique_id == ready_by_preset_unique_id("dev1", "07:00")
 
