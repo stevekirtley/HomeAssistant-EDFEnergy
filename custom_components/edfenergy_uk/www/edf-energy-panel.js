@@ -495,6 +495,34 @@
     }
 
     /* ── Money, statements, ledger, referrals ── */
+    /* ── Advent Saturdays ── */
+    .advent-door {
+      margin: 4px 16px 14px; padding: 16px; border-radius: 10px; text-align: center;
+      background: linear-gradient(135deg, #b71c1c, #7f1010); color: #fff;
+    }
+    .advent-door .big { font-size: 2.2em; line-height: 1; }
+    .advent-door .msg { font-size: 0.92em; margin: 8px 0 12px; opacity: 0.92; }
+    .advent-door .btn-apply { background: #fff; color: #b71c1c; font-size: 0.95em; padding: 8px 18px; }
+    .advent-result { margin: 4px 16px 14px; padding: 14px 16px; border-radius: 10px; text-align: center;
+      background: var(--secondary-background-color, #f5f5f5); }
+    .advent-result .big { font-size: 1.8em; line-height: 1; }
+    .advent-result .headline { font-weight: 600; margin-top: 6px; }
+    .advent-result .msg { font-size: 0.86em; color: var(--secondary-text-color); margin-top: 4px; }
+    .prize { display: flex; gap: 14px; align-items: flex-start; padding: 12px 16px;
+      border-top: 1px solid var(--divider-color, #ececec); }
+    .prize img { width: 56px; height: 56px; border-radius: 8px; object-fit: contain; flex-shrink: 0;
+      background: #fff; }
+    .prize .main { flex: 1; min-width: 0; }
+    .prize .title { font-weight: 600; }
+    .prize .code-row { display: flex; gap: 8px; align-items: center; margin: 8px 0 6px; flex-wrap: wrap; }
+    .prize .code { font-family: monospace; font-size: 1.15em; letter-spacing: 0.12em; font-weight: 600;
+      background: rgba(127,127,127,0.12); border-radius: 6px; padding: 5px 10px; }
+    .prize .how { font-size: 0.82em; color: var(--secondary-text-color); line-height: 1.4; }
+    .advent-days { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
+    .advent-day { font-size: 0.78em; padding: 3px 9px; border-radius: 12px; white-space: nowrap;
+      background: var(--divider-color, #e0e0e0); color: var(--secondary-text-color); }
+    .advent-day.won { background: var(--label-badge-green, #3fae4a); color: #fff; }
+
     /* ── Power Perks Predictor ── */
     .predictor-head { display: flex; align-items: center; gap: 14px; padding: 14px 16px; flex-wrap: wrap; }
     .predictor-art { width: 112px; height: auto; flex-shrink: 0; border-radius: 8px; }
@@ -2686,6 +2714,124 @@
         </div>`;
     }
 
+    // ── Advent Saturdays ─────────────────────────────────────────────────────────
+    // EDF's December prize draw: one door a Saturday, opened with one call that says
+    // there and then whether it won. Fetched while the tab is open and never stored, as
+    // a prize code is as good as the prize to whoever reads it.
+
+    async _loadSaturdayReward(force = false) {
+      if (this._satLoading || (this._sat !== undefined && !force)) return;
+      const accountId = this._findAccountId(this._hass);
+      if (!accountId) return;
+      this._satLoading = true;
+      try {
+        this._sat = await this._hass.callWS({ type: 'edf_energy/saturday_reward', account_id: accountId });
+      } catch (e) {
+        // An older backend, or EDF not answering: no card rather than a broken one.
+        this._sat = null;
+      }
+      this._satLoading = false;
+      this._render();
+    }
+
+    async _openAdventDoor() {
+      const accountId = this._findAccountId(this._hass);
+      if (!accountId || this._satBusy) return;
+      this._satBusy = true;
+      this._render();
+      try {
+        const entry = await this._hass.callWS({ type: 'edf_energy/saturday_reward_enter', account_id: accountId });
+        this._satJustOpened = entry?.date || null;
+        // Re-read rather than patching the list by hand: EDF is the record, and the
+        // status carries the prize in full.
+        await this._loadSaturdayReward(true);
+      } catch (e) {
+        this._toast(e?.message || 'The door would not open - try again in the EDF app');
+      }
+      this._satBusy = false;
+      this._render();
+    }
+
+    _renderAdventCard() {
+      const sat = this._sat;
+      // Undefined until asked, null when the account has no draw (or it is over and EDF
+      // have taken the endpoint down). Either way the Perks tab carries on without it.
+      if (!sat) return '';
+      const entries = sat.entries || [];
+      if (!sat.today && entries.length === 0) return '';
+
+      const today = sat.today;
+      const todayEntry = sat.today_entry;
+      const wins = entries.filter(e => e.won && e.reward);
+      const closes = today?.closes_at && today.closes_at !== '23:59' ? ` until ${esc(today.closes_at)}` : ' all day';
+
+      let top = '';
+      if (sat.can_enter) {
+        top = `
+          <div class="advent-door">
+            <div class="big">&#x1F381;</div>
+            <div class="msg">Today's door is open${closes}. Every door is a prize draw - open it to see if you've won.</div>
+            <button class="btn-apply" data-action="advent-open" ${this._satBusy ? 'disabled' : ''}>
+              ${this._satBusy ? 'Opening&hellip;' : 'Open today\'s door'}
+            </button>
+          </div>`;
+      } else if (todayEntry) {
+        const fresh = this._satJustOpened === todayEntry.date;
+        top = todayEntry.won ? `
+          <div class="advent-result">
+            <div class="big">&#x1F389;</div>
+            <div class="headline">${fresh ? "You've won!" : "You won today"}</div>
+            <div class="msg">${esc(todayEntry.reward?.name || 'A prize')} - your code is below.</div>
+          </div>` : `
+          <div class="advent-result">
+            <div class="big">&#x1F328;&#xFE0F;</div>
+            <div class="headline">Not a winner this time</div>
+            <div class="msg">Today's door has been opened. Better luck next Saturday.</div>
+          </div>`;
+      } else {
+        top = `
+          <div class="advent-result">
+            <div class="big">&#x1F6AA;</div>
+            <div class="msg">Doors open on Saturdays. Come back then to open the next one.</div>
+          </div>`;
+      }
+
+      const prizes = wins.map(e => {
+        const r = e.reward;
+        const img = /^https:\/\//.test(r.image_url || '') ? `<img src="${esc(r.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
+        return `
+          <div class="prize">
+            ${img}
+            <div class="main">
+              <div class="title">${esc(r.name || 'Prize')}</div>
+              <div class="control-sub">Won ${esc(formatDay(e.date))}${r.expires_on ? ` &middot; use by ${esc(formatDay(r.expires_on))}` : ''}</div>
+              ${r.code ? `
+                <div class="code-row">
+                  <span class="code">${esc(r.code)}</span>
+                  <button class="btn-link" data-action="advent-copy" data-code="${esc(r.code)}">Copy code</button>
+                </div>` : ''}
+              ${r.instructions ? `<div class="how">${esc(r.instructions)}</div>` : ''}
+            </div>
+          </div>`;
+      }).join('');
+
+      const days = entries.length ? `
+        <div class="advent-days">
+          ${entries.map(e => `<span class="advent-day${e.won ? ' won' : ''}">${esc(formatDay(e.date))} &middot; ${e.won ? 'won' : 'no prize'}</span>`).join('')}
+        </div>` : '';
+
+      return `
+        <div class="card">
+          <div class="section-title" style="display:flex;align-items:center;gap:8px">
+            <span style="flex:1">&#x1F384; Advent Saturdays</span>
+            ${wins.length ? `<span class="pill-live">${wins.length} prize${wins.length === 1 ? '' : 's'}</span>` : ''}
+          </div>
+          ${top}
+          ${prizes ? `<div class="section-title" style="padding-top:4px">My prizes</div>${prizes}` : ''}
+          ${days ? `<div class="section-title" style="padding-top:8px">Doors opened</div>${days}` : ''}
+        </div>`;
+    }
+
     _renderReferralsCard() {
       const scheme = this._referrals?.scheme;
       const referrals = this._referrals?.referrals || [];
@@ -2941,6 +3087,7 @@
 
     _renderPerksView(dayFreeSessions) {
       return `
+        ${this._renderAdventCard()}
         ${this._renderPowerPerksFeedCard()}
         ${this._renderWorldCupCard()}
         ${this._renderFlextrasCard()}
@@ -3165,6 +3312,7 @@
         this._loadConsumptionGaps();
       } else if (tab === 'perks') {
         this._loadReferrals();
+        this._loadSaturdayReward();
       } else if (tab === 'predictor') {
         // Only here: nothing fetches the predictor unless somebody opens its tab.
         this._loadPredictor();
@@ -3378,6 +3526,19 @@
 
       root.querySelector('[data-action="more-bills"]')?.addEventListener('click', () => this._loadMoreBills());
       root.querySelector('[data-action="more-transactions"]')?.addEventListener('click', () => this._loadMoreTransactions());
+
+      root.querySelector('[data-action="advent-open"]')?.addEventListener('click', () => this._openAdventDoor());
+
+      root.querySelectorAll('[data-action="advent-copy"]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(btn.dataset.code);
+            this._toast('Code copied');
+          } catch (err) {
+            this._toast('Copy failed - select the code and copy it manually');
+          }
+        });
+      });
 
       root.querySelector('[data-action="copy-referral"]')?.addEventListener('click', async () => {
         const url = this._referrals?.scheme?.url;

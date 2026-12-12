@@ -1040,6 +1040,39 @@ class EDFEnergyApiClient:
     """Leave Flextras. Reversible - see async_register_flextras."""
     return await self._async_flextras_membership(account_id, 'opt-out')
 
+  async def async_get_saturday_reward_status(self, account_id: str):
+    """The Saturday reward draw: whether today's is open, and every Saturday entered so
+    far with its result and any prize. Parsing lives in api_client/saturday_reward.py."""
+    return await self._async_get_edf_rest_json(
+      f'https://edfenergy.com/support/cus-event/api/flextras/saturday-reward/{account_id}/status',
+      f'Saturday reward status for {account_id}',
+    )
+
+  async def async_enter_saturday_reward(self, account_id: str):
+    """Open today's door. No body; the reply carries the result straight away.
+
+    Raises on failure rather than returning None, so the panel can say the door did not
+    open rather than showing nothing and leaving the customer to wonder.
+    """
+    await self.async_refresh_token()
+    headers = {
+      'Authorization': self._graphql_token,
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+    }
+    url = f'https://edfenergy.com/support/cus-event/api/flextras/saturday-reward/{account_id}/enter'
+    client = self._create_client_session()
+    async with client.post(url, headers=headers) as response:
+      body = await response.text()
+      if response.status not in (200, 201):
+        raise ApiException(
+          f'Opening the Saturday reward failed with HTTP {response.status}: {body[:500]}'
+        )
+      try:
+        return json.loads(body) if body else {}
+      except ValueError:
+        return {}
+
   async def async_get_flextras_booked_hours(self, account_id: str, property_id: str):
     """Fetch the Flextras hours screen, which carries the free hours the customer booked.
 

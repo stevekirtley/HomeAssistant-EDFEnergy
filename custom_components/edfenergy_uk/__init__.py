@@ -56,6 +56,7 @@ from .coordinators.flextras_hours import (
   async_setup_flextras_hours_coordinator,
 )
 from .statistics import get_statistic_ids_to_remove
+from .api_client.saturday_reward import parse_saturday_entry, parse_saturday_reward_status
 from .intelligent import get_intelligent_features, mock_intelligent_devices
 from .config.tariff_comparison import async_migrate_tariff_comparison_config
 
@@ -878,6 +879,59 @@ async def websocket_referrals(hass, connection, msg):
 
 
 @websocket_api.websocket_command({
+  vol.Required("type"): "edf_energy/saturday_reward",
+  vol.Required("account_id"): str,
+})
+@websocket_api.async_response
+async def websocket_saturday_reward(hass, connection, msg):
+  """The Saturday reward draw and any prizes won.
+
+  Fetched while the tab is open and never stored: a prize code is as good as cash to
+  whoever reads it, so it stays out of entities, attributes and the recorder.
+  """
+  account_id = _account_id_for_panel(hass, msg["account_id"])
+  client = _client_for_panel(hass, account_id) if account_id is not None else None
+  if client is None:
+    connection.send_error(msg["id"], "not_found", "Unknown account")
+    return
+
+  data = await client.async_get_saturday_reward_status(account_id)
+  # None covers both "no such scheme on this account" (404) and a failed fetch, and the
+  # panel hides the card either way.
+  connection.send_result(msg["id"], parse_saturday_reward_status(data))
+
+
+@websocket_api.websocket_command({
+  vol.Required("type"): "edf_energy/saturday_reward_enter",
+  vol.Required("account_id"): str,
+})
+@websocket_api.async_response
+async def websocket_saturday_reward_enter(hass, connection, msg):
+  """Open today's door. Admin only: it uses up the account's one go for the day."""
+  if not connection.user.is_admin:
+    connection.send_error(msg["id"], "unauthorized", "Admin required")
+    return
+
+  account_id = _account_id_for_panel(hass, msg["account_id"])
+  client = _client_for_panel(hass, account_id) if account_id is not None else None
+  if client is None:
+    connection.send_error(msg["id"], "not_found", "Unknown account")
+    return
+
+  try:
+    data = await client.async_enter_saturday_reward(account_id)
+  except ApiException as err:
+    connection.send_error(msg["id"], "enter_failed", str(err))
+    return
+
+  entry = parse_saturday_entry((data or {}).get("entry"))
+  if entry is None:
+    connection.send_error(msg["id"], "enter_failed", "EDF did not say how the draw went")
+    return
+  connection.send_result(msg["id"], entry)
+
+
+@websocket_api.websocket_command({
   vol.Required("type"): "edf_energy/request_refund",
   vol.Required("account_id"): str,
   vol.Required("amount"): vol.Coerce(float),
@@ -1124,6 +1178,8 @@ async def async_setup_entry(hass, entry):
     websocket_api.async_register_command(hass, websocket_transactions)
     websocket_api.async_register_command(hass, websocket_refill_consumption_gaps)
     websocket_api.async_register_command(hass, websocket_referrals)
+    websocket_api.async_register_command(hass, websocket_saturday_reward)
+    websocket_api.async_register_command(hass, websocket_saturday_reward_enter)
     websocket_api.async_register_command(hass, websocket_consumption_gaps)
     websocket_api.async_register_command(hass, websocket_free_promo_usage)
     websocket_api.async_register_command(hass, websocket_request_refund)
