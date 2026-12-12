@@ -283,6 +283,11 @@
       font-size: 0.95em; font-weight: 500; min-width: 36px; text-align: right;
       color: var(--primary-text-color);
     }
+    /* On a phone the slider gets a line to itself and the box and Set drop beneath it,
+       rather than all three squeezing the slider down to nothing. */
+    .slider-group { flex-wrap: wrap; row-gap: 8px; }
+    .slider-group input[type=range] { flex: 1 1 220px; }
+    .slider-controls { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-shrink: 0; }
     .slider-number-wrap { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
     .slider-number {
       width: 4.2em; box-sizing: border-box; text-align: right;
@@ -1074,16 +1079,18 @@
               Charge Target
               <div class="control-sub">Minimum state of charge to reach by ready-by time</div>
             </div>
-            <div class="slider-group" style="width:100%">
+            <div class="slider-group" style="flex:1 1 100%">
               <input type="range" min="${min}" max="${max}" step="${step}" value="${val}"
                      data-entity="${esc(ids.chargeTarget)}" id="slider-charge-target">
-              <span class="slider-number-wrap">
-                <input type="number" class="slider-number" id="input-charge-target" inputmode="numeric"
-                       min="${min}" max="${max}" step="${step}" value="${val}"
-                       aria-label="Charge target percentage">
-                <span>%</span>
+              <span class="slider-controls">
+                <span class="slider-number-wrap">
+                  <input type="number" class="slider-number" id="input-charge-target" inputmode="numeric"
+                         min="${min}" max="${max}" step="${step}" value="${val}"
+                         aria-label="Charge target percentage">
+                  <span>%</span>
+                </span>
+                <button class="btn-apply" data-action="set-charge-target" data-entity="${esc(ids.chargeTarget)}">Set</button>
               </span>
-              <button class="btn-apply" data-action="set-charge-target" data-entity="${esc(ids.chargeTarget)}">Set</button>
             </div>
           </div>
         `);
