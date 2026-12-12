@@ -76,6 +76,8 @@ CONFIG_MAIN_POWER_PERKS_RELAY = "power_perks_relay_enabled"
 # work but are not finished - shapes that may still change, and data that is worth a second
 # pair of eyes before everybody gets it.
 CONFIG_MAIN_SHOW_ACCOUNT_TAB = "show_account_tab_beta"
+CONFIG_MAIN_CHARGE_TARGET_PRESETS = "charge_target_presets"
+CONFIG_MAIN_READY_BY_PRESETS = "ready_by_presets"
 
 CONFIG_COST_TRACKER_NAME = "name"
 CONFIG_COST_TRACKER_MPAN = "mpan"

@@ -67,6 +67,8 @@ from .const import (
   CONFIG_MAIN_FOOTBALL_FREE_ELECTRICITY,
   CONFIG_MAIN_POWER_PERKS_RELAY,
   CONFIG_MAIN_SHOW_ACCOUNT_TAB,
+  CONFIG_MAIN_CHARGE_TARGET_PRESETS,
+  CONFIG_MAIN_READY_BY_PRESETS,
   CONFIG_MAIN_SUNDAY_SAVER_AUTO_ENROL,
   CONFIG_MAIN_REFRESH_TOKEN,
   CONFIG_KIND_ACCOUNT,
@@ -74,6 +76,7 @@ from .const import (
 from .config.tariff_comparison import async_validate_tariff_comparison_config
 
 from .utils import get_active_tariff
+from .intelligent.presets import parse_charge_target_presets, parse_ready_by_presets
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -710,13 +713,27 @@ class EDFEnergyAccountOptionsFlow(OptionsFlow):
     self._entry = config_entry
 
   async def async_step_init(self, user_input=None):
+    errors = {}
+    placeholders = {"charge_target_error": "", "ready_by_error": ""}
     if user_input is not None:
-      # Merge rather than replace. Options the form does not show - the archived football
-      # toggle below, anything a future step adds - would otherwise be dropped the first
-      # time somebody opened this form and pressed submit.
-      return self.async_create_entry(title="", data={**self._entry.options, **user_input})
+      # Stored tidied, so the form shows them back the way the buttons are named.
+      for key, parse, error_key, placeholder in (
+        (CONFIG_MAIN_CHARGE_TARGET_PRESETS, parse_charge_target_presets, "invalid_charge_target_presets", "charge_target_error"),
+        (CONFIG_MAIN_READY_BY_PRESETS, parse_ready_by_presets, "invalid_ready_by_presets", "ready_by_error"),
+      ):
+        try:
+          user_input[key] = ", ".join(str(v) for v in parse(user_input.get(key, "")))
+        except ValueError as err:
+          errors[key] = error_key
+          placeholders[placeholder] = str(err)
 
-    current = self._entry.options
+      if not errors:
+        # Merge rather than replace. Options the form does not show - the archived football
+        # toggle below, anything a future step adds - would otherwise be dropped the first
+        # time somebody opened this form and pressed submit.
+        return self.async_create_entry(title="", data={**self._entry.options, **user_input})
+
+    current = {**self._entry.options, **(user_input or {})}
 
     return self.async_show_form(
       step_id="init",
@@ -731,7 +748,18 @@ class EDFEnergyAccountOptionsFlow(OptionsFlow):
           CONFIG_MAIN_POWER_PERKS_RELAY,
           default=current.get(CONFIG_MAIN_POWER_PERKS_RELAY, True),
         ): bool,
+        # Empty unless somebody wants them - an empty field means no buttons at all.
+        vol.Optional(
+          CONFIG_MAIN_CHARGE_TARGET_PRESETS,
+          description={"suggested_value": current.get(CONFIG_MAIN_CHARGE_TARGET_PRESETS, "")},
+        ): str,
+        vol.Optional(
+          CONFIG_MAIN_READY_BY_PRESETS,
+          description={"suggested_value": current.get(CONFIG_MAIN_READY_BY_PRESETS, "")},
+        ): str,
       }),
+      errors=errors,
+      description_placeholders=placeholders,
     )
 
     # ↓↓↓ archived options-flow fields ↓↓↓
