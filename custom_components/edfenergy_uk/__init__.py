@@ -75,6 +75,7 @@ from .statistics.cost import get_electricity_cost_statistic_unique_id
 from .statistics.free_usage import async_estimate_free_usage
 from .storage.free_electricity_sessions_history import async_load_cached_free_electricity_sessions_history
 from .statistics.refresh import async_refresh_previous_electricity_consumption_data
+from .statistics.meter_exchange import MeterWindowError, async_repair_meter_statistics
 from .storage.intelligent_device import async_load_cached_intelligent_devices, async_save_cached_intelligent_devices
 from .storage.intelligent_dispatches import async_load_cached_intelligent_dispatches
 from .storage.intelligent_dispatches_history import IntelligentDispatchesHistory, async_load_cached_intelligent_dispatches_history
@@ -156,6 +157,7 @@ from .const import (
   SERVICE_CANCEL_FLEXTRAS_HOURS,
   SERVICE_BOOK_FREE_ENERGY_EVENT,
   SERVICE_REGISTER_POWER_PERKS_SESSION,
+  SERVICE_REPAIR_METER_EXCHANGE_STATISTICS,
   DATA_FLEXTRAS_COORDINATOR,
   DATA_FLEXTRAS_HOURS,
   DATA_FREE_ENERGY_EVENTS,
@@ -2030,6 +2032,53 @@ def _async_register_services(hass):
       vol.Optional("account_id"): cv.string,
       vol.Optional("repack", default=False): cv.boolean,
     }),
+  )
+
+  async def _handle_repair_meter_exchange_statistics(call):
+    """Take a meter's statistics back to the days it was fitted (issue #62).
+
+    Reports only unless confirm is set, since what it writes cannot be undone short of
+    restoring the database.
+    """
+    mpan = call.data.get("mpan")
+    mprn = call.data.get("mprn")
+    if (mpan is None) == (mprn is None):
+      raise ServiceValidationError("Give either mpan or mprn, not both")
+
+    if accounts_shared_with_other_integration(hass):
+      raise ServiceValidationError(
+        f"Another integration on {PREDECESSOR_DOMAIN} writes these same statistics, so they can't be changed from here"
+      )
+
+    account_infos = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+      if entry.data.get(CONFIG_KIND) != CONFIG_KIND_ACCOUNT:
+        continue
+      account_result = hass.data.get(DOMAIN, {}).get(entry.data.get(CONFIG_ACCOUNT_ID), {}).get(DATA_ACCOUNT)
+      if account_result is not None and account_result.account is not None:
+        account_infos.append(account_result.account)
+
+    try:
+      return await async_repair_meter_statistics(
+        hass, account_infos, call.data["serial_number"], mpan or mprn,
+        first_day=call.data.get("first_day"), last_day=call.data.get("last_day"),
+        confirm=call.data.get("confirm", False),
+      )
+    except MeterWindowError as err:
+      raise ServiceValidationError(str(err)) from err
+
+  register(
+    SERVICE_REPAIR_METER_EXCHANGE_STATISTICS,
+    _handle_repair_meter_exchange_statistics,
+    schema=vol.Schema({
+      vol.Required("serial_number"): cv.string,
+      vol.Optional("mpan"): cv.string,
+      vol.Optional("mprn"): cv.string,
+      vol.Optional("first_day"): cv.date,
+      vol.Optional("last_day"): cv.date,
+      vol.Optional("confirm", default=False): cv.boolean,
+    }),
+    supports_response=SupportsResponse.OPTIONAL,
   )
 
   # The old domain may belong to another EDF integration now, and its action names are its

@@ -195,6 +195,63 @@ purge_invalid_external_statistic_ids:
   name: Purge invalid external statistics
   description: Removes external statistics for all meters that don't have an active tariff
 
+repair_meter_exchange_statistics:
+  name: Repair meter exchange statistics
+  description: >-
+    After a smart meter is exchanged, removes the statistics a meter was given for days it
+    wasn't fitted - the old meter picking up the new one's readings, or the new meter being
+    given standing charges for days before it went in. Hours inside the meter's dates are left
+    alone. Reports what it would change unless confirm is turned on, and returns that report
+    as the action's response. Changes can't be undone except by restoring a backup.
+  fields:
+    serial_number:
+      name: Meter serial number
+      description: The serial number of the meter whose statistics should be repaired.
+      required: true
+      example: "21L1234567"
+      selector:
+        text:
+    mpan:
+      name: MPAN
+      description: The electricity meter point the meter is on. Give this or the MPRN.
+      required: false
+      example: "1234567890123"
+      selector:
+        text:
+    mprn:
+      name: MPRN
+      description: The gas meter point the meter is on. Give this or the MPAN.
+      required: false
+      example: "1234567890"
+      selector:
+        text:
+    first_day:
+      name: First day
+      description: >-
+        The first day the meter was fitted. Only needed if EDF don't give one. Overrides
+        EDF's date if given.
+      required: false
+      selector:
+        date:
+    last_day:
+      name: Last day
+      description: >-
+        The last day the meter was fitted, for a meter that has been taken out. Only needed if
+        EDF have dropped it from your account and more than one meter has been on the point
+        since. Overrides EDF's date if given.
+      required: false
+      selector:
+        date:
+    confirm:
+      name: Apply the changes
+      description: >-
+        Off (the default) only reports what would be removed. Turn on to change the
+        statistics. Take a backup first.
+      required: false
+      default: false
+      selector:
+        boolean:
+
 purge_free_electricity_event_history:
   name: Purge free electricity event history
   description: >-

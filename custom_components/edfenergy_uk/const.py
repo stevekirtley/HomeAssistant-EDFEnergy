@@ -230,6 +230,7 @@ SERVICE_BOOK_FLEXTRAS_HOURS = "book_flextras_hours"
 SERVICE_CANCEL_FLEXTRAS_HOURS = "cancel_flextras_hours"
 SERVICE_BOOK_FREE_ENERGY_EVENT = "book_free_energy_event"
 SERVICE_REGISTER_POWER_PERKS_SESSION = "register_power_perks_session"
+SERVICE_REPAIR_METER_EXCHANGE_STATISTICS = "repair_meter_exchange_statistics"
 SERVICE_PURGE_FREE_ELECTRICITY_EVENT_HISTORY = "purge_free_electricity_event_history"
 
 REPAIR_UNIQUE_RATES_CHANGED_KEY = "electricity_unique_rates_updated_{}"

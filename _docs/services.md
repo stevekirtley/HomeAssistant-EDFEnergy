@@ -153,6 +153,28 @@ EDF announce Power Perks sessions by SMS the day before and nowhere else, so the
 
 For removing all external statistics that are associated with meters that don't have an active tariff. This is useful if you've been using the integration and obtained new smart meters.
 
+### edfenergy_uk.repair_meter_exchange_statistics
+
+For tidying up after a smart meter exchange. Before 21.2.1 a meter exchanged on the same MPAN or MPRN could be left with statistics for days it wasn't fitted: the old meter picked up the new meter's readings for the days EDF listed both, and a refresh of the new meter gave it a standing charge for every day before it was installed. Either way the energy dashboard counts those days twice.
+
+This removes the hours outside the meter's dates from all of its statistics (consumption, cost, cost including standing charge, and the peak/off peak splits), and leaves everything inside them as it was. The dates come from EDF: when a meter was fitted, and, for a meter that has been taken out, when its replacement was. If EDF have since dropped the old meter from your account, its end is taken from the one meter that replaced it. Give `first_day` or `last_day` to set either date yourself.
+
+By default it changes nothing and returns a report of what it would remove, per statistic. Run it like that first and check the figures, then run it again with `confirm: true`.
+
+```yaml
+action: edfenergy_uk.repair_meter_exchange_statistics
+data:
+  serial_number: "21L1234567"
+  mpan: "1234567890123"
+response_variable: report
+```
+
+Run it once for the old meter and once for the new one.
+
+!!! warning
+
+    Statistics changed with `confirm: true` can only be put back by restoring a backup of your Home Assistant database, so take one first.
+
 ### edfenergy_uk.refresh_previous_consumption_data
 
 For refreshing the consumption/cost information for a given previous consumption entity. This is useful when you've just installed the integration and want old data brought in or a previous consumption sensor fails to import (e.g. data becomes available outside of the configured offset). The service will raise a notification when the refreshing starts and finishes.
