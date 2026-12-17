@@ -11,6 +11,7 @@ from .electricity.current_consumption import EDFEnergyCurrentElectricityConsumpt
 from .electricity.current_accumulative_consumption import EDFEnergyCurrentAccumulativeElectricityConsumption
 from .electricity.current_accumulative_cost import EDFEnergyCurrentAccumulativeElectricityCost
 from .electricity.current_demand import EDFEnergyCurrentElectricityDemand
+from .electricity.effective_rate import EDFEnergyElectricityEffectiveRate
 from .electricity.current_rate import EDFEnergyElectricityCurrentRate
 from .electricity.next_rate import EDFEnergyElectricityNextRate
 from .electricity.previous_accumulative_consumption import EDFEnergyPreviousAccumulativeElectricityConsumption
@@ -330,6 +331,8 @@ async def async_setup_default_sensors(hass: HomeAssistant, config, async_add_ent
           electricity_standing_charges_coordinator = await async_setup_electricity_standing_charges_coordinator(hass, account_id, mpan, serial_number, config.get(CONFIG_MAIN_MANUAL_TARIFF_RATES))
 
           entities.append(EDFEnergyElectricityCurrentRate(hass, electricity_rate_coordinator, meter, point, electricity_price_cap, account_id))
+          if not meter["is_export"] and sessions_coordinator is not None:
+            entities.append(EDFEnergyElectricityEffectiveRate(hass, electricity_rate_coordinator, sessions_coordinator, meter, point))
           entities.append(EDFEnergyElectricityPreviousRate(hass, electricity_rate_coordinator, meter, point))
           entities.append(EDFEnergyElectricityNextRate(hass, electricity_rate_coordinator, meter, point))
           entities.append(EDFEnergyElectricityCurrentStandingCharge(hass, electricity_standing_charges_coordinator, meter, point))
