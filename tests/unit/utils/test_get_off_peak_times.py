@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.util.dt import set_default_time_zone
 
-from custom_components.edfenergy_uk.utils import get_off_peak_times
+from custom_components.edfenergy_uk.utils import get_off_peak_times, get_off_peak_windows_from_rates
 from custom_components.edfenergy_uk.api_client import rates_to_thirty_minute_increments
 from tests.unit import create_rate_data
 
@@ -440,3 +440,36 @@ async def test_when_non_goelec_next_day_rates_truncated_then_end_not_extended():
     assert result[0].end == datetime.strptime("2023-11-06T00:00:00Z", "%Y-%m-%dT%H:%M:%S%z")
   finally:
     set_default_time_zone(zoneinfo.ZoneInfo("UTC"))
+
+@pytest.mark.parametrize("scenario", ["free_later", "partial_day", "four_prices", "normal"])
+def test_smart_dispatch_survives_daily_price_changes(scenario):
+  """#51: a dispatch continues past the 07:00 ready-by time until 08:00."""
+  day = datetime.fromisoformat("2026-12-17T00:00:00+00:00")
+  start = day + timedelta(hours=6)
+  end = day + timedelta(hours=8)
+  current = day + timedelta(hours=7, minutes=5)
+  rates = _build_off_peak_23_to_06_rates(day, day + timedelta(days=1), GOELEC_TARIFF_CODE)
+  for rate in rates:
+    if start <= rate["start"] < end:
+      rate.update(is_intelligent_adjusted=True, value_inc_vat=rates[0]["value_inc_vat"])
+
+  if scenario == "free_later":
+    rates[26]["value_inc_vat"] = 0
+  elif scenario == "partial_day":
+    rates = rates[:16]
+  elif scenario == "four_prices":
+    rates[26]["value_inc_vat"] = 20
+    rates[27]["value_inc_vat"] = 21
+
+  times = get_off_peak_times(current, rates, True)
+  assert times and times[0].start <= current < times[0].end
+  assert times[0].end == end
+  assert not any(t.start <= current for t in get_off_peak_times(current, rates, False))
+  assert not any(t.start <= end for t in get_off_peak_times(end, rates, True))
+
+  windows = get_off_peak_windows_from_rates(rates)
+  assert [w for w in windows if w["is_intelligent_adjusted"]] == [
+    {"start": start, "end": end, "is_intelligent_adjusted": True}
+  ]
+  if scenario == "partial_day":
+    assert len(windows) == 1
