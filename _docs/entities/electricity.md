@@ -30,6 +30,27 @@ This is in pounds and pence (e.g. 1.01 = £1.01).
 | `current_day_average_rate` | `float` | The average rate for the current day |
 | `price_cap` | `float` | The price cap that has been configured for the account and is currently applied to all electricity rates |
 
+## Effective Rate
+
+`sensor.edf_energy_electricity_{{METER_SERIAL_NUMBER}}_{{MPAN_NUMBER}}_effective_rate`
+
+Use this import sensor for automations or device cost estimates that should take free electricity
+sessions into account. It reports the VAT-inclusive Current Rate in GBP/kWh, including any
+smart charging adjustment, and reads zero during an active [free session](free_electricity.md).
+A session includes its start and excludes its end. Overlapping sessions count once.
+
+This is an estimate. It assumes the sessions in your account feed qualify for full credit,
+including manually registered sessions. EDF may apply credits later. Current Rate, standing
+charges, export prices and historical cost statistics are unchanged. A missing rate or missing
+session data gives an unknown estimate. Check availability before treating a reading as zero.
+
+| Attribute | Meaning |
+|-----------|---------|
+| `current_rate` | Import price in GBP/kWh before promotional credits |
+| `is_intelligent_adjusted` | Whether the current slot has a smart charging adjustment |
+| `free_session_sources` | Active promotion sources, empty outside a session |
+| `start`, `end` | Bounds of the current estimate, split at rate and session boundaries |
+
 ## Previous Rate
 
 `sensor.edf_energy_electricity_{{METER_SERIAL_NUMBER}}_{{MPAN_NUMBER}}_previous_rate`
