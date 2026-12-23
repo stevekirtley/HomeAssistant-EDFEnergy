@@ -73,8 +73,10 @@ never asked for one. Statuses seen so far run `REQUESTED` → `SUBMITTED` → `P
 
 Treat `can_request_refund` as advice rather than a rule. It read false on a real account,
 with `HAS_NOT_GIVEN_READINGS_RECENTLY` as the reason, while EDF accepted and paid two
-requests made in spite of it - so the panel shows the reason but does not withhold the
-request form, and neither does the websocket command behind it.
+requests made in spite of it.
+
+The integration can't request a refund itself: EDF no longer accept refund requests from
+third-party apps, only by phone or email to them.
 
 `maximum_refund` is the figure to automate against. It tracks what has been paid in by
 direct debit and is normally far below the balance, sometimes by an order of magnitude.

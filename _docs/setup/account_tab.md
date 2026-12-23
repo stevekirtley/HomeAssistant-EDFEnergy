@@ -97,29 +97,25 @@ possible to check the ledger adds up.
 
 ### Refunds
 
-How much of your credit balance EDF will actually refund, any past requests and their
-status, and a box to request one.
+How much of your credit balance EDF say they would refund, whether they say a refund can
+be requested at the moment (and their reason if not), and your past refunds with their
+status.
 
-!!! note "EDF saying no is a caveat, not a block"
+!!! info "Refunds are requested from EDF directly"
 
-    EDF publish an eligibility flag and a reason, and the panel shows the reason when they
-    say no - but it still lets you make the request. The flag has proved unreliable: on one
-    account it read `HAS_NOT_GIVEN_READINGS_RECENTLY` while EDF went on to accept and pay
-    two requests made anyway. Whether to refuse is EDF's decision when the request reaches
-    them, and a request they do refuse is simply declined at their end. Progress shows up
-    under past requests either way.
+    EDF no longer accept refund requests from third-party apps, so the panel can't send
+    one. To ask for a refund, phone or email EDF. What the panel shows is what EDF report
+    for the account, and a refund you ask them for appears under past refunds once they
+    have logged it.
 
 !!! warning "The refundable amount is not your balance"
 
     EDF only refund what has been paid in by direct debit, which can be a small fraction
-    of a credit balance. The panel will not let you ask for more than EDF quote, and neither
-    will the websocket command behind it.
+    of a credit balance.
 
-Requesting a refund takes two presses: the first arms the button and tells you what it is
-about to do, the second sends it. It is admin-only, and the amount is checked against EDF's
-own maximum again on the Home Assistant side before anything leaves. Each request carries
-an idempotency key built from the account, the amount and the day, so a double press is the
-same request rather than a second refund.
+EDF's eligibility flag is advice rather than a rule. On one account it read
+`HAS_NOT_GIVEN_READINGS_RECENTLY` while EDF went on to accept and pay two requests made
+anyway, so it is shown as EDF give it rather than as the last word.
 
 Statuses seen so far run `REQUESTED` → `SUBMITTED` → `PAID`.
 

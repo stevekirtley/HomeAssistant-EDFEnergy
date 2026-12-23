@@ -16,8 +16,6 @@ list and never written to an attribute or the recorder. A cached one would be a 
 within the hour, and a link that outlives the panel session is a copy of the customer's
 statement sitting somewhere it was not asked to be.
 """
-from datetime import datetime
-
 from homeassistant.util.dt import parse_datetime
 
 # Statements can only be asked for one at a time by giving their type as well as their id.
@@ -194,56 +192,6 @@ referrals_query = '''query($accountNumber: String!, $first: Int!, $cursor: Strin
     }
   }
 }'''
-
-# EDF reject a repayment that does not name a ledger - KT-CT-3821, "Ledger number should be
-# used, as a string starting with 'L-'" - and the number is not on the billing summary, so it
-# is read separately. Every account seen has had a single ledger of type MAIN.
-account_ledgers_query = '''query($accountNumber: String!) {
-  account(accountNumber: $accountNumber) {
-    ledgers {
-      number
-      ledgerType
-    }
-  }
-}'''
-
-
-# Asking for anything beyond requestId and status is a 400: the output type carries only
-# those two. The idempotency key is enforced server side, so a repeat of the same request
-# is refused rather than paying out twice.
-submit_repayment_mutation = '''mutation($input: RequestRepaymentInputType!) {
-  submitRepaymentRequest(input: $input) {
-    repaymentRequest {
-      requestId
-      status
-    }
-  }
-}'''
-
-
-def main_ledger_number(response) -> str | None:
-  """The ledger a repayment should be charged to, or None if it cannot be told.
-
-  Prefers the ledger EDF marks MAIN. Falling back to a lone ledger covers an account whose
-  type is spelled differently; with several to choose from and none marked, nothing is
-  returned rather than guessing which one somebody's money comes out of.
-  """
-  if not isinstance(response, dict):
-    return None
-  ledgers = ((response.get("data") or {}).get("account") or {}).get("ledgers")
-  if not isinstance(ledgers, list):
-    return None
-
-  for ledger in ledgers:
-    if isinstance(ledger, dict) and ledger.get("ledgerType") == "MAIN" and ledger.get("number"):
-      return ledger["number"]
-
-  numbers = [
-    l.get("number") for l in ledgers
-    if isinstance(l, dict) and isinstance(l.get("number"), str) and l.get("number")
-  ]
-  return numbers[0] if len(numbers) == 1 else None
-
 
 def to_pounds(minor_units) -> float | None:
   """Pence as an integer to pounds, which is how every amount here arrives."""
@@ -485,30 +433,3 @@ def parse_referrals(response) -> dict | None:
     "cursor": (connection.get("pageInfo") or {}).get("endCursor"),
     "has_more": (connection.get("pageInfo") or {}).get("hasNextPage") == True,
   }
-
-
-def parse_repayment_request(response) -> dict | None:
-  """The acknowledgement of a submitted refund request: an id and a status, nothing else."""
-  if not response or not isinstance(response, dict):
-    return None
-
-  submitted = (response.get("data") or {}).get("submitRepaymentRequest") or {}
-  request = submitted.get("repaymentRequest") or {}
-  if not request.get("requestId"):
-    return None
-
-  return {
-    "request_id": request.get("requestId"),
-    "status": request.get("status"),
-  }
-
-
-def build_idempotency_key(account_id: str, amount_in_pence: int, current: datetime) -> str:
-  """A key EDF will accept once.
-
-  Kraken enforces these server side and answers KT-CT-3928 if the same key comes back with
-  a different amount, so it is built from the account, the amount and the day rather than
-  being random: a double tap on the panel's button is then the same request rather than a
-  second refund.
-  """
-  return f"{account_id}-{amount_in_pence}-{current.strftime('%Y%m%d')}"

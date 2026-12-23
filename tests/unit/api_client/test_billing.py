@@ -6,16 +6,13 @@ rename at EDF's end shows up here rather than as a blank card in the panel.
 import pytest
 
 from custom_components.edfenergy_uk.api_client.billing import (
-  build_idempotency_key,
   parse_bill_attachment,
   parse_billing_summary,
   parse_bills,
   parse_referrals,
-  parse_repayment_request,
   parse_transactions,
   to_pounds,
 )
-from datetime import datetime, timezone
 
 SUMMARY_RESPONSE = {"data": {"account": {
   "balance": 123456,
@@ -321,38 +318,3 @@ def test_an_account_that_has_referred_nobody_still_gets_its_link():
   # Assert
   assert result["referrals"] == []
   assert result["scheme"]["url"] == "https://example.invalid/r"
-
-# ── Refund request ────────────────────────────────────────────────────────────
-
-def test_a_submitted_refund_is_acknowledged_with_an_id_and_a_status():
-  # The output type carries only these two - asking for anything else is a 400.
-  # Arrange
-  response = {"data": {"submitRepaymentRequest": {"repaymentRequest": {
-    "requestId": "abc-123", "status": "REQUESTED",
-  }}}}
-
-  # Act
-  result = parse_repayment_request(response)
-
-  # Assert
-  assert result == {"request_id": "abc-123", "status": "REQUESTED"}
-
-def test_a_refund_that_was_not_acknowledged_is_not_reported_as_submitted():
-  assert parse_repayment_request({"data": {"submitRepaymentRequest": None}}) is None
-  assert parse_repayment_request(None) is None
-
-def test_the_same_refund_asked_for_twice_in_a_day_carries_the_same_key():
-  # Kraken enforce the key server side, so this is what stops a double tap paying out twice.
-  # Arrange
-  current = datetime(2026, 10, 15, 9, 30, tzinfo=timezone.utc)
-  later = datetime(2026, 10, 15, 21, 45, tzinfo=timezone.utc)
-
-  # Act / Assert
-  assert build_idempotency_key("A-1A2B3C4D", 25000, current) == build_idempotency_key("A-1A2B3C4D", 25000, later)
-
-def test_a_different_amount_is_a_different_request():
-  # Arrange
-  current = datetime(2026, 10, 15, 9, 30, tzinfo=timezone.utc)
-
-  # Act / Assert
-  assert build_idempotency_key("A-1A2B3C4D", 25000, current) != build_idempotency_key("A-1A2B3C4D", 10000, current)

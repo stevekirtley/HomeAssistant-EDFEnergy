@@ -933,73 +933,6 @@ async def websocket_saturday_reward_enter(hass, connection, msg):
   connection.send_result(msg["id"], entry)
 
 
-@websocket_api.websocket_command({
-  vol.Required("type"): "edf_energy/request_refund",
-  vol.Required("account_id"): str,
-  vol.Required("amount"): vol.Coerce(float),
-})
-@websocket_api.async_response
-async def websocket_request_refund(hass, connection, msg):
-  """Ask EDF to refund part of a credit balance. Admin only.
-
-  This moves real money, so three things are checked before it is sent: that EDF say the
-  account can request one at all, that the amount is positive, and that it is within the
-  maximum EDF themselves quote. The panel confirms with the user before calling this; the
-  checks here are the ones that matter, since a websocket command is reachable without the
-  panel.
-  """
-  if not connection.user.is_admin:
-    connection.send_error(msg["id"], "unauthorized", "Admin required")
-    return
-
-  account_id = _account_id_for_panel(hass, msg["account_id"])
-  client = _client_for_panel(hass, account_id) if account_id is not None else None
-  if client is None:
-    connection.send_error(msg["id"], "not_found", "Unknown account")
-    return
-
-  result = hass.data.get(DOMAIN, {}).get(account_id, {}).get(DATA_BILLING.format(account_id))
-  summary = getattr(result, "summary", None) if result is not None else None
-  refund = (summary or {}).get("refund") or {}
-
-  # EDF's eligibility flag is deliberately not a gate here. It has told this account no -
-  # HAS_NOT_GIVEN_READINGS_RECENTLY - while EDF went on to accept and pay two requests made
-  # anyway, so refusing on their flag would block a request that works. The reason is shown
-  # in the panel as a caveat and the decision is left to EDF, who make it for real when the
-  # request lands. The amount checks below stay, since those are about not sending nonsense.
-  amount = round(float(msg["amount"]), 2)
-  if amount <= 0:
-    connection.send_error(msg["id"], "invalid_amount", "A refund has to be for more than nothing")
-    return
-
-  maximum = refund.get("maximum")
-  if maximum is not None and amount > maximum:
-    connection.send_error(
-      msg["id"], "invalid_amount",
-      f"EDF will only refund up to \u00a3{maximum:.2f} on this account"
-    )
-    return
-
-  try:
-    submitted = await client.async_submit_repayment_request(account_id, amount, utcnow())
-  except ApiException as err:
-    connection.send_error(msg["id"], "request_failed", str(err))
-    return
-
-  if submitted is None:
-    connection.send_error(msg["id"], "request_failed", "EDF did not acknowledge the request")
-    return
-
-  # Refresh so the refund sensor and the tab pick the new request up now rather than at the
-  # next scheduled poll, which could be two hours away.
-  coordinator = hass.data.get(DOMAIN, {}).get(account_id, {}).get(DATA_BILLING_COORDINATOR.format(account_id))
-  if coordinator is not None:
-    hass.data[DOMAIN][account_id][DATA_BILLING.format(account_id)] = None
-    await coordinator.async_request_refresh()
-
-  connection.send_result(msg["id"], submitted)
-
-
 async def async_remove_config_entry_device(
   hass, config_entry, device_entry
 ) -> bool:
@@ -1184,7 +1117,6 @@ async def async_setup_entry(hass, entry):
     websocket_api.async_register_command(hass, websocket_saturday_reward_enter)
     websocket_api.async_register_command(hass, websocket_consumption_gaps)
     websocket_api.async_register_command(hass, websocket_free_promo_usage)
-    websocket_api.async_register_command(hass, websocket_request_refund)
     www_dir = os.path.join(os.path.dirname(__file__), "www")
     static_paths = []
 

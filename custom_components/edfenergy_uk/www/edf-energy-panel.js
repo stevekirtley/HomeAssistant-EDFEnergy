@@ -603,11 +603,6 @@
     }
     .btn-link:hover { background: var(--secondary-background-color, #f5f5f5); }
     .btn-link[disabled] { opacity: 0.5; cursor: default; }
-    .amount-input {
-      font: inherit; padding: 8px 10px; border-radius: 6px; width: 110px;
-      border: 1px solid var(--divider-color, #e0e0e0);
-      background: var(--card-background-color, #fff); color: var(--primary-text-color);
-    }
     .refund-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 16px 14px; }
     .gap-body { padding: 0 16px 14px; }
     .gap-days { display: flex; flex-direction: column; gap: 4px; }
@@ -737,13 +732,6 @@
       this._predictor = null;
       this._predictorLoading = false;
       this._predictorError = null;
-      // Refund request state. The amount is held here so a re-render mid-typing does not
-      // throw it away, and the confirm step is deliberately separate from the button that
-      // sends it - this moves real money out of the account.
-      this._refundAmount = '';
-      this._refundConfirm = false;
-      this._refundBusy = false;
-      this._refundResult = null;
       this._gapRetryBusy = null;
       // What the last attempt did, and which meters have had one. The ask takes the better
       // part of a minute, so the answer has to stay on the page rather than flash past in a
@@ -2528,36 +2516,6 @@
       this._render();
     }
 
-    // Sent only after the confirm step, and the backend checks the amount against EDF's
-    // own maximum again before it goes anywhere.
-    async _requestRefund() {
-      const accountId = this._findAccountId(this._hass);
-      const amount = Number(this._refundAmount);
-      if (!accountId || !Number.isFinite(amount) || amount <= 0) {
-        this._toast('Enter the amount you want refunded');
-        return;
-      }
-      this._refundBusy = true;
-      this._refundConfirm = false;
-      this._render();
-      try {
-        const result = await this._hass.callWS({
-          type: 'edf_energy/request_refund', account_id: accountId, amount,
-        });
-        this._refundResult = result;
-        this._refundAmount = '';
-        this._toast(`Refund requested — ${humanise(result?.status)}`);
-        // The backend clears its cache and re-polls, so pull the new position in rather
-        // than leaving the card showing the state from before the request.
-        this._billing = null;
-        await this._loadBilling(true);
-      } catch (e) {
-        this._toast(e?.message || 'EDF would not accept that refund request');
-      }
-      this._refundBusy = false;
-      this._render();
-    }
-
     _renderRefreshButton(target) {
       return `<button class="btn-link" data-refresh="${target}">Refresh</button>`;
     }
@@ -2603,7 +2561,7 @@
             <div class="figure">
               <div class="label">Refundable</div>
               <div class="amount">${money(refund.maximum)}</div>
-              <div class="sub">${refund.can_request === true ? 'Available to request' : 'EDF say not now'}</div>
+              <div class="sub">${refund.can_request === true ? 'Ask EDF by phone or email' : 'EDF say not now'}</div>
             </div>
           </div>
         </div>`;
@@ -2696,49 +2654,33 @@
       if (this._billing === null) return '';
       const refund = this._billing.refund || {};
       const requests = refund.requests || [];
-      const maximum = refund.maximum;
-      // EDF's eligibility flag is advisory, not binding: requests have been accepted and paid
-      // out on this account while it said no, with HAS_NOT_GIVEN_READINGS_RECENTLY as the
-      // reason. So the reason is shown as a caveat and the form stays open - it is EDF's
-      // decision to make when the request arrives, not ours to pre-empt.
-      const discouraged = refund.can_request !== true;
+      // EDF stopped taking refund requests from third-party apps, so this is the position
+      // EDF report and nothing more. Their eligibility flag is shown as they give it - it is
+      // advisory rather than binding, and they have paid out on this account while it said no.
+      const eligible = refund.can_request === true;
 
       return `
         <div class="card">
           <div class="section-title">Refunds</div>
           <div style="padding:0 16px 10px">
-            <div class="kv"><span class="k">Available to refund</span><span class="v">${money(maximum)}</span></div>
+            <div class="kv"><span class="k">Available to refund</span><span class="v">${money(refund.maximum)}</span></div>
             <div class="kv"><span class="k">Account balance</span><span class="v">${money(this._billing.balance)}</span></div>
+            <div class="kv">
+              <span class="k">EDF say a refund can be requested</span>
+              <span class="v">${refund.can_request === undefined || refund.can_request === null ? '—' : eligible ? 'Yes' : 'No'}</span>
+            </div>
+            ${!eligible && refund.reason
+              ? `<div class="kv"><span class="k">Reason given</span><span class="v">${esc(humanise(refund.reason))}</span></div>`
+              : ''}
           </div>
           <div class="section-info">EDF only refund what has been paid in by direct debit, which is why the refundable amount is usually well below the balance.</div>
-          ${discouraged
-            ? `<div class="notice warn">
-                 EDF say they are not accepting a refund request on this account${refund.reason ? ` — ${esc(humanise(refund.reason))}` : ''}.
-                 They have paid out despite saying this before, so a request may still be worth making.
-               </div>`
-            : ''}
-          ${`
-              <div class="refund-row">
-                <input class="amount-input" id="refund-amount" type="number" inputmode="decimal"
-                  min="0.01" step="0.01" ${maximum ? `max="${maximum}"` : ''}
-                  placeholder="0.00" value="${esc(this._refundAmount)}">
-                ${maximum ? `<button class="btn-link" data-action="refund-max">Max (${money(maximum)})</button>` : ''}
-                <button class="btn-apply${this._refundConfirm ? ' danger' : ''}" data-action="refund-request"
-                  ${this._refundBusy ? 'disabled' : ''}>
-                  ${this._refundBusy
-                    ? 'Sending…'
-                    : this._refundConfirm
-                      ? `Confirm ${money(Number(this._refundAmount))}`
-                      : 'Request refund'}
-                </button>
-              </div>
-              ${this._refundConfirm
-                ? `<div class="notice warn">This asks EDF to pay ${money(Number(this._refundAmount))} back to your bank account. Press confirm to send it.</div>`
-                : ''}`
-          }
+          <div class="notice">
+            EDF no longer let apps like this one request a refund. To ask for one, phone or email
+            EDF directly. The amount and reason above are what EDF report for your account.
+          </div>
           ${requests.length
             ? `
-              <div class="section-title" style="margin-top:4px">Past requests</div>
+              <div class="section-title" style="margin-top:4px">Past refunds</div>
               ${requests.map(r => `
                 <div class="row">
                   <div class="main">
@@ -2750,7 +2692,7 @@
                   </div>
                   <span class="${(r.status || '').toUpperCase() === 'PAID' ? 'pill-live' : 'pill-past'}">${esc(humanise(r.status))}</span>
                 </div>`).join('')}`
-            : '<div class="empty">No refund requests on this account.</div>'
+            : '<div class="empty">No refunds on this account.</div>'
           }
         </div>`;
     }
@@ -3590,51 +3532,6 @@
         } catch (err) {
           this._toast('Copy failed — select the link and copy it manually');
         }
-      });
-
-      // Held in state rather than read off the input when the button is pressed, because a
-      // coordinator refresh can re-render between typing the amount and sending it.
-      const refundInput = root.getElementById('refund-amount');
-      refundInput?.addEventListener('input', e => {
-        this._refundAmount = e.target.value;
-        // A changed amount is a different request, so a confirm already armed no longer
-        // applies to it.
-        this._refundConfirm = false;
-      });
-
-      root.querySelector('[data-action="refund-max"]')?.addEventListener('click', () => {
-        const maximum = this._billing?.refund?.maximum;
-        if (maximum === null || maximum === undefined) return;
-        this._refundAmount = String(maximum);
-        this._refundConfirm = false;
-        this._render();
-      });
-
-      root.querySelector('[data-action="refund-request"]')?.addEventListener('click', () => {
-        const amount = Number(this._refundAmount);
-        if (!Number.isFinite(amount) || amount <= 0) {
-          this._toast('Enter the amount you want refunded');
-          return;
-        }
-        const maximum = this._billing?.refund?.maximum;
-        if (maximum !== null && maximum !== undefined && amount > maximum) {
-          this._toast(`EDF will only refund up to ${money(maximum)}`);
-          return;
-        }
-        // Two presses, deliberately. The first arms it and says what it is about to do;
-        // the second sends it. Money leaves the account on the second one.
-        if (!this._refundConfirm) {
-          this._refundConfirm = true;
-          this._render();
-          clearTimeout(this._refundConfirmTimer);
-          this._refundConfirmTimer = setTimeout(() => {
-            this._refundConfirm = false;
-            this._render();
-          }, 10000);
-          return;
-        }
-        clearTimeout(this._refundConfirmTimer);
-        this._requestRefund();
       });
 
       // ── Menu button (opens HA navigation sidebar) ─────────────────────────
