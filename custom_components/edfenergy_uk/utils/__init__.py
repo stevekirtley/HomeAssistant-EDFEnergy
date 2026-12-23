@@ -174,18 +174,23 @@ def get_off_peak_times(current: datetime, rates: list, include_intelligent_adjus
   off_peak_value = get_off_peak_cost(current, rates)
   times: list[OffPeakTime] = []
 
-  if rates is not None and off_peak_value is not None:
+  if rates is not None:
     start = None
     rates_length = len(rates)
     for rate_index in range(rates_length):
       rate = rates[rate_index]
-      if (rate["value_inc_vat"] == off_peak_value and 
-          ("is_intelligent_adjusted" not in rate or rate["is_intelligent_adjusted"] == False or include_intelligent_adjusted)):
+      # A dispatch can be cheaper than peak without being the day's lowest price.
+      # Its explicit adjustment also survives a partial day with only one price.
+      if rate.get("is_intelligent_adjusted", False):
+        is_off = include_intelligent_adjusted
+      else:
+        is_off = off_peak_value is not None and rate["value_inc_vat"] == off_peak_value
+      if is_off:
         if start is None:
           start = rate["start"]
       elif start is not None:
         end = rates[rate_index - 1]["end"]
-        if end >= current:
+        if end > current:
           times.append(OffPeakTime(start, end))
         start = None
     
@@ -195,12 +200,13 @@ def get_off_peak_times(current: datetime, rates: list, include_intelligent_adjus
       # end for tariffs where it's fixed, but never bring the end earlier than the data shows.
       end = rates[-1]["end"]
       known_end = get_known_off_peak_end(rates[-1].get("tariff_code"), start)
-      if known_end is not None and known_end > end:
+      # A dispatch ending at the data boundary must not inherit the overnight end.
+      if not rates[-1].get("is_intelligent_adjusted", False) and known_end is not None and known_end > end:
         end = known_end
-      if end >= current:
+      if end > current:
         times.append(OffPeakTime(start, end))
   else:
-    _LOGGER.debug(f"Unable to determine off-peak times for current time '{current}' as we couldn't find an off-peak value or rates were null")
+    _LOGGER.debug(f"Unable to determine off-peak times for current time '{current}' as rates were null")
 
   return times
 
@@ -226,16 +232,14 @@ def get_off_peak_windows_from_rates(rates: list) -> list:
   for date_key in sorted(daily_rates.keys()):
     day_rates = sorted(daily_rates[date_key], key=lambda r: r["start"])
     unique_values = {r["value_inc_vat"] for r in day_rates}
-    if len(unique_values) < 2:
-      continue  # Flat-rate day — no off-peak distinction
-    off_peak_value = min(unique_values)
+    off_peak_value = min(unique_values) if len(unique_values) >= 2 else None
 
     w_start = None
     w_intelligent = False
 
     for i, rate in enumerate(day_rates):
-      is_off = rate["value_inc_vat"] == off_peak_value
       is_int = rate.get("is_intelligent_adjusted", False)
+      is_off = is_int or (off_peak_value is not None and rate["value_inc_vat"] == off_peak_value)
 
       if is_off:
         if w_start is None:
