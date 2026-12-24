@@ -417,3 +417,96 @@ async def test_with_the_relay_off_the_empty_feed_is_authoritative():
   # Assert
   assert result.feed_available is True
   assert result.sessions == []
+
+
+# ── hand-registered sessions outlive a restart (#74) ─────────────────────────
+
+from custom_components.edfenergy_uk.coordinators import power_perks as power_perks_module
+from custom_components.edfenergy_uk.storage import power_perks_manual_sessions as manual_store
+
+
+class MemoryStore:
+  """Stands in for Home Assistant's Store, shared by key like the files on disk are."""
+  disk: dict = {}
+
+  def __init__(self, hass, version, key):
+    self.key = key
+
+  async def async_load(self):
+    return MemoryStore.disk.get(self.key)
+
+  async def async_save(self, data):
+    # Through JSON and back, as the real store does, so datetimes come back as strings.
+    import json
+    MemoryStore.disk[self.key] = json.loads(json.dumps(data, default=str))
+
+
+@pytest.fixture
+def disk(monkeypatch):
+  MemoryStore.disk = {}
+  monkeypatch.setattr(manual_store.storage, "Store", MemoryStore)
+  return MemoryStore.disk
+
+
+def _set_now(monkeypatch, current):
+  monkeypatch.setattr(power_perks_module, "utcnow", lambda: current)
+
+
+@pytest.mark.asyncio
+async def test_a_registered_session_is_written_to_disk(disk, monkeypatch):
+  _set_now(monkeypatch, datetime(2026, 9, 18, 16, 30, tzinfo=timezone.utc))
+  hass = FakeHass({})
+
+  await power_perks_module.async_register_manual_session(hass, ACCOUNT_ID, START_UTC, END_UTC)
+
+  assert [s["code"] for s in disk[f"edf_energy.power_perks_manual_sessions_{ACCOUNT_ID}"]["sessions"]] == ["power_perks_202609190400"]
+
+
+@pytest.mark.asyncio
+async def test_finished_sessions_are_not_kept(disk, monkeypatch):
+  _set_now(monkeypatch, datetime(2026, 9, 20, 12, 0, tzinfo=timezone.utc))
+  hass = FakeHass({})
+  await power_perks_module.async_register_manual_session(hass, ACCOUNT_ID, START_UTC, END_UTC)
+  await power_perks_module.async_register_manual_session(hass, ACCOUNT_ID, START_UTC + timedelta(days=7), END_UTC + timedelta(days=7))
+
+  assert [s["code"] for s in disk[f"edf_energy.power_perks_manual_sessions_{ACCOUNT_ID}"]["sessions"]] == ["power_perks_202609260400"]
+
+
+@pytest.mark.asyncio
+async def test_a_registered_session_survives_a_restart(disk, monkeypatch):
+  """The steps in #74: register a future session, restart, and it must still be there."""
+  current = datetime(2026, 9, 18, 16, 30, tzinfo=timezone.utc)
+  _set_now(monkeypatch, current)
+
+  before = FakeHass({DATA_FREE_ELECTRICITY_SESSIONS_HISTORY.format(ACCOUNT_ID): []})
+  await power_perks_module.async_register_manual_session(before, ACCOUNT_ID, START_UTC, END_UTC)
+  manual = before.data[DOMAIN][ACCOUNT_ID][DATA_POWER_PERKS_MANUAL_SESSIONS.format(ACCOUNT_ID)]
+  before.data[DOMAIN][ACCOUNT_ID][DATA_POWER_PERKS.format(ACCOUNT_ID)] = PowerPerksCoordinatorResult(current, 1, [], manual)
+  refresh_free_electricity_sessions(current, before, ACCOUNT_ID, None, lambda t, p: None)
+  history = before.data[DOMAIN][ACCOUNT_ID][DATA_FREE_ELECTRICITY_SESSIONS_HISTORY.format(ACCOUNT_ID)]
+  assert [s.code for s in history] == ["power_perks_202609190400"]
+
+  # Restart: memory is gone, the sessions history is read back from disk.
+  later = current + timedelta(minutes=10)
+  after = FakeHass({DATA_FREE_ELECTRICITY_SESSIONS_HISTORY.format(ACCOUNT_ID): list(history)})
+  await power_perks_module.async_restore_manual_sessions(after, ACCOUNT_ID, later)
+  restored = after.data[DOMAIN][ACCOUNT_ID][DATA_POWER_PERKS_MANUAL_SESSIONS.format(ACCOUNT_ID)]
+
+  async def relay_without_it():
+    return {"sessions": []}
+
+  after.data[DOMAIN][ACCOUNT_ID][DATA_POWER_PERKS.format(ACCOUNT_ID)] = await async_refresh_power_perks(
+    later, relay_without_it, restored, None)
+  refresh_free_electricity_sessions(later, after, ACCOUNT_ID, None, lambda t, p: None)
+
+  assert [s.code for s in after.data[DOMAIN][ACCOUNT_ID][DATA_FREE_ELECTRICITY_SESSIONS_HISTORY.format(ACCOUNT_ID)]] == ["power_perks_202609190400"]
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_store_starts_empty_rather_than_failing(disk):
+  disk[f"edf_energy.power_perks_manual_sessions_{ACCOUNT_ID}"] = {"sessions": [{"code": "x"}, "nonsense"]}
+  hass = FakeHass({})
+
+  await power_perks_module.async_restore_manual_sessions(hass, ACCOUNT_ID, datetime(2026, 9, 18, tzinfo=timezone.utc))
+
+  assert hass.data[DOMAIN][ACCOUNT_ID][DATA_POWER_PERKS_MANUAL_SESSIONS.format(ACCOUNT_ID)] == []

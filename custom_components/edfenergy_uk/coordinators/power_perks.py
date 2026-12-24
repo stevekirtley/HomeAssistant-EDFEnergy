@@ -34,6 +34,11 @@ from ..const import (
   REFRESH_RATE_IN_MINUTES_POWER_PERKS,
 )
 from . import BaseCoordinatorResult
+from ..storage.power_perks_manual_sessions import (
+  async_load_manual_sessions,
+  async_save_manual_sessions,
+  unfinished,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -255,10 +260,33 @@ def register_manual_session(hass, account_id: str, start: datetime, end: datetim
   return session
 
 
+async def async_register_manual_session(hass, account_id: str, start: datetime, end: datetime) -> FreeElectricitySession:
+  """Register a hand-entered session and keep it on disk, so it outlives a restart (#74)."""
+  session = register_manual_session(hass, account_id, start, end)
+  key = DATA_POWER_PERKS_MANUAL_SESSIONS.format(account_id)
+  kept = unfinished(hass.data[DOMAIN][account_id].get(key) or [], utcnow())
+  hass.data[DOMAIN][account_id][key] = kept
+  await async_save_manual_sessions(hass, account_id, kept)
+  return session
+
+
+async def async_restore_manual_sessions(hass, account_id: str, current: datetime):
+  """Put the hand-registered sessions still to finish back, before the first refresh.
+
+  It has to come first: the sessions feed retracts a future Power Perks session nothing
+  vouches for, and until these are back nothing does.
+  """
+  key = DATA_POWER_PERKS_MANUAL_SESSIONS.format(account_id)
+  by_code = {s.code: s for s in await async_load_manual_sessions(hass, account_id, current)}
+  for session in hass.data[DOMAIN][account_id].get(key) or []:
+    by_code[session.code] = session
+  hass.data[DOMAIN][account_id][key] = sorted(by_code.values(), key=lambda s: s.start)
+
+
 async def async_setup_power_perks_coordinator(hass, account_id: str, entry):
   key = DATA_POWER_PERKS.format(account_id)
   coordinator_key = DATA_POWER_PERKS_COORDINATOR.format(account_id)
-  hass.data[DOMAIN][account_id].setdefault(DATA_POWER_PERKS_MANUAL_SESSIONS.format(account_id), [])
+  await async_restore_manual_sessions(hass, account_id, utcnow())
 
   async def async_update():
     current = utcnow()

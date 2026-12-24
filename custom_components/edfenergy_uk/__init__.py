@@ -36,7 +36,7 @@ from .coordinators.billing import async_setup_billing_coordinator
 from .coordinators.flextras import async_setup_flextras_coordinator, get_property_id
 from .coordinators.event_free_electricity import async_setup_event_free_electricity_coordinator
 from .coordinators.free_electricity_sessions import async_setup_free_electricity_sessions_coordinator
-from .coordinators.power_perks import async_setup_power_perks_coordinator, register_manual_session, relay_enabled
+from .coordinators.power_perks import async_register_manual_session, async_setup_power_perks_coordinator, relay_enabled
 from .migration import async_apply_captured, async_restore_ignored_suggestion, is_carried_over_ignored_suggestion
 from .predecessor import (
   FOLDER_OURS,
@@ -1893,7 +1893,7 @@ def _async_register_services(hass):
       account_data = hass.data.get(DOMAIN, {}).get(entry_account_id)
       if account_data is None:
         continue
-      session = register_manual_session(hass, entry_account_id, start, end)
+      session = await async_register_manual_session(hass, entry_account_id, start, end)
       _LOGGER.info("Registered Power Perks session %s for %s", session.code, entry_account_id)
       for coordinator_key in (
         DATA_POWER_PERKS_COORDINATOR.format(entry_account_id),
