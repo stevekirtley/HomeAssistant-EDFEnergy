@@ -4,10 +4,10 @@
 [![Active installs](https://img.shields.io/endpoint?url=https%3A%2F%2Fapirelay.sitetest.org.uk%2Fpower_perks.php%3Faction%3Dbadge&cacheSeconds=21600)](#3-active-installs-count)
 [![Open issues](https://img.shields.io/github/issues/stevekirtley/HomeAssistant-EDFEnergy?style=flat&label=issues)](https://github.com/stevekirtley/HomeAssistant-EDFEnergy/issues)
 [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-%23EA4AAA?logo=github)](https://github.com/sponsors/stevekirtley)
-[![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/stevekirtley)
+[![Support on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-%23FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/stevekirtley)
 
 A fork based on [BottlecapDave's HomeAssistant-OctopusEnergy](https://github.com/BottlecapDave/HomeAssistant-OctopusEnergy) (MIT licensed), adapted for EDF Energy customers. EDF Energy uses the same underlying Kraken platform as Octopus Energy, so the core API integration carries over with minimal changes.
-No longer listed as a fork as code has deviated significantly from the original library, and to facilitate adding to HACS. 
+No longer listed as a fork as code has deviated significantly from the original library, and to facilitate adding to the Home Assistant Marketplace (HACS).
 
 This integration is not affiliated with EDF Energy, Kraken, or BottlecapDave.
 
@@ -52,12 +52,18 @@ Everything else — electricity and gas sensors, rates, standing charges, consum
 
 ## How to install
 
-### HACS
+### Marketplace (HACS)
 
-1. In HACS, search for **EDF Energy (UK)** and click **Download**
+From Home Assistant 2026.11, HACS is built into Home Assistant as the **Marketplace**, and EDF
+Energy (UK) is listed in it.
+
+1. Open the **Marketplace**, search for **EDF Energy (UK)** and click **Download**
 2. Restart Home Assistant
 
-If it doesn't come up in the search, add it as a custom repository first: in HACS go to
+On an older Home Assistant with HACS installed separately, it's the same: search for
+**EDF Energy (UK)** in HACS and download it.
+
+If it doesn't come up in the search, add it as a custom repository first: go to
 **... > Custom repositories**, add `https://github.com/stevekirtley/HomeAssistant-EDFEnergy` with
 type **Integration**, then search again.
 
@@ -153,7 +159,7 @@ If you find this useful and are planning on switching to EDF Energy, you're welc
 Until 5 January 2027 you'll get £75 credited to your account when you switch, and I'll get £100.
 
 
-[![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/stevekirtley)
+[![Support on Ko-fi](https://img.shields.io/badge/Support-Ko--fi-%23FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/stevekirtley)
 [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-%23EA4AAA?logo=github)](https://github.com/sponsors/stevekirtley)
 
 ---
