@@ -358,3 +358,72 @@ def test_an_outage_does_not_retract_the_booking():
 
   history = hass.data[DOMAIN][ACCOUNT_ID][DATA_FREE_ELECTRICITY_SESSIONS_HISTORY.format(ACCOUNT_ID)]
   assert [s.code for s in history] == ["free_energy_event_christmas_202612260800"]
+
+
+# ── after EDF's deadline for changes ─────────────────────────────────────────
+
+BOOKED_CODE = "free_energy_event_christmas_202612260800"
+
+
+async def _feed_history_after(second_screen, restart=False):
+  """Book Boxing Day 8am, then have EDF send `second_screen`, and return what is left."""
+  before = datetime(2026, 12, 23, 23, 33, tzinfo=timezone.utc)
+  after = datetime(2026, 12, 24, 0, 33, tzinfo=timezone.utc)
+  history_key = DATA_FREE_ELECTRICITY_SESSIONS_HISTORY.format(ACCOUNT_ID)
+
+  async def fetch_booked():
+    return REAL
+
+  async def fetch_second():
+    return second_screen
+
+  booked = await async_refresh_free_energy_events(before, fetch_booked, None)
+  hass = _hass(booked)
+  feed = refresh_free_electricity_sessions(before, hass, ACCOUNT_ID, None, lambda t, p: None)
+  assert [s.code for s in hass.data[DOMAIN][ACCOUNT_ID][history_key]] == [BOOKED_CODE]
+
+  if restart:
+    # Only the history is stored, so nothing else is carried across.
+    booked = feed = None
+  hass.data[DOMAIN][ACCOUNT_ID][DATA_FREE_ENERGY_EVENTS.format(ACCOUNT_ID)] = \
+    await async_refresh_free_energy_events(after, fetch_second, booked)
+  feed = refresh_free_electricity_sessions(after, hass, ACCOUNT_ID, feed, lambda t, p: None)
+
+  codes = [s.code for s in hass.data[DOMAIN][ACCOUNT_ID][history_key]]
+  assert [e.code for e in feed.events] == codes
+  return codes
+
+
+def _closed_screen():
+  """What EDF send once the deadline has passed: a valid screen with no events on it."""
+  closed = screen()
+  closed["components"] = []
+  closed["meta"]["energyEvents"] = []
+  return closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restart", [False, True])
+async def test_the_booking_is_kept_once_edf_stop_listing_the_event(restart):
+  assert await _feed_history_after(_closed_screen(), restart) == [BOOKED_CODE]
+
+
+@pytest.mark.asyncio
+async def test_the_booking_is_kept_if_the_event_is_listed_without_its_slots():
+  no_slots = screen()
+  no_slots["components"] = []
+  no_slots["meta"]["energyEvents"][0]["availableSlots"] = []
+  assert await _feed_history_after(no_slots) == [BOOKED_CODE]
+
+
+@pytest.mark.asyncio
+async def test_a_booking_cancelled_while_the_event_is_on_offer_is_retracted():
+  assert await _feed_history_after(screen(selected=None, booked=False)) == []
+
+
+@pytest.mark.asyncio
+async def test_the_booking_is_kept_when_only_a_different_event_is_on_offer():
+  other = screen(selected=None, booked=False)
+  other["components"][0]["energyEventId"] = "new_year"
+  other["meta"]["energyEvents"][0]["id"] = "new_year"
+  assert await _feed_history_after(other) == [BOOKED_CODE]
