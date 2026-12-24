@@ -32,7 +32,7 @@ from .sunday_saver import SundaySaverCoordinatorResult
 from .event_free_electricity import EventFreeElectricityCoordinatorResult
 from .power_perks import PowerPerksCoordinatorResult
 from .flextras_hours import FlextrasHoursCoordinatorResult
-from .free_energy_events import FreeEnergyEventsCoordinatorResult
+from .free_energy_events import FreeEnergyEventsCoordinatorResult, booked_codes
 from ..api_client.free_electricity_sessions import FreeElectricitySession
 from ..api_client import EDFEnergyApiClient
 from ..storage.free_electricity_sessions_history import (
@@ -54,6 +54,8 @@ _LOGGER = logging.getLogger(__name__)
 #     move or hand back until the Thursday before, so they are retracted as well as added.
 #   - "free_energy_event": a one-off block such as the Christmas 2026 eight free hours, booked
 #     into one of EDF's fixed slots. Movable until EDF's deadline, so retracted as well as added.
+#     EDF stop listing the event after that deadline, which is not a cancellation, so the slot
+#     is kept (see booked_codes).
 #   - "power_perks": Flextras Power Perks sessions. EDF announce these by SMS only, so they
 #     come from a relay that parses the text (see coordinators/power_perks.py), plus any
 #     registered by hand with the register_power_perks_session action. Gated on the account
@@ -321,7 +323,7 @@ def refresh_free_electricity_sessions(
     ("flextras_hours", flextras_hours is not None and flextras_hours.available,
      {s.code for s in flextras_hours.sessions} if flextras_hours is not None else set()),
     ("free_energy_event", free_energy_events is not None and free_energy_events.available,
-     {s.code for s in free_energy_events.sessions} if free_energy_events is not None else set()),
+     booked_codes(history, free_energy_events) if free_energy_events is not None else set()),
   ], current)
   hass.data[DOMAIN][account_id][history_key] = history
 

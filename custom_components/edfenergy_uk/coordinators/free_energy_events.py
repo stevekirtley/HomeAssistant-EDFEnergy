@@ -55,6 +55,28 @@ def windows_to_sessions(windows) -> list[FreeElectricitySession]:
   )
 
 
+def _session_event_id(session: FreeElectricitySession) -> str:
+  """The event a session was booked under, read back out of its code (see session_code)."""
+  return session.code.removeprefix(f"{SOURCE}_").rpartition("_")[0]
+
+
+def booked_codes(history: list[FreeElectricitySession], result) -> set[str]:
+  """The codes of every slot that still counts as booked, given what EDF last sent.
+
+  EDF stop listing an event once its deadline for changes has passed, days before the slot
+  itself, so an event that is no longer listed says nothing about whether it was booked. A
+  slot is only given up while EDF are still showing the event's slots and it is not the one
+  selected, which is what moving or cancelling it looks like.
+  """
+  current = {s.code for s in result.sessions}
+  on_offer = {e["id"] for e in result.events if e.get("slots")}
+  on_offer |= {_session_event_id(s) for s in result.sessions}
+  return current | {
+    s.code for s in history
+    if s.source == SOURCE and _session_event_id(s) not in on_offer
+  }
+
+
 class FreeEnergyEventsCoordinatorResult(BaseCoordinatorResult):
   """The events on offer, with the booked slot (if any) as a session."""
 
