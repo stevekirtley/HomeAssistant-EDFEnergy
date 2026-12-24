@@ -157,6 +157,15 @@ This is `on` when you're within your tariff's off peak period, and `off` at all 
 
     * OHME
 
+!!! info "When it shows unknown"
+
+    The sensor shows `unknown` rather than guessing when it has no rates to go on: if the rates
+    haven't loaded within about 15 minutes of a restart, or if they have stopped refreshing for
+    long enough that the cached rates no longer cover the current time. EDF publish rates up to
+    the end of tomorrow, so when refreshing fails a repair is raised after six hours, well
+    before that happens. The current rate sensor behaves the same way. An automation that
+    should keep going through a gap in the rates can check for `unknown` as well as `off`.
+
 !!! note
 
     Sensor came on when you did/didn't expected it to and you're on an intelligent tariff? You can see what the state of your dispatches were at the time by using the [get_point_in_time_intelligent_dispatch_history service](../services.md#edfenergy_ukget_point_in_time_intelligent_dispatch_history)

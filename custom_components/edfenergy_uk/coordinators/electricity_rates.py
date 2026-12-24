@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Awaitable, Callable, Any
 
-from homeassistant.util.dt import (now, as_utc)
+from homeassistant.util.dt import (now, as_local, as_utc)
 from homeassistant.helpers.update_coordinator import (
   DataUpdateCoordinator
 )
@@ -23,7 +23,10 @@ from ..const import (
   EVENT_ELECTRICITY_CURRENT_DAY_RATES,
   EVENT_ELECTRICITY_NEXT_DAY_RATES,
   EVENT_ELECTRICITY_PREVIOUS_DAY_RATES,
+  RATES_DISPATCH_WAIT_MINUTES,
+  RATES_STALE_AFTER_HOURS,
   REFRESH_RATE_IN_MINUTES_RATES,
+  REPAIR_ELECTRICITY_RATES_STALE,
   REPAIR_NO_ACTIVE_TARIFF,
   REPAIR_UNIQUE_RATES_CHANGED_KEY,
 )
@@ -71,6 +74,7 @@ async def async_refresh_electricity_rates_data(
     clear_rates_empty: Callable[[Tariff], None] = None,
     minimum_dispatch_duration_in_minutes: int = 0,
     manual_rates: dict | None = None,
+    dispatches_wait_until: datetime | None = None,
   ) -> ElectricityRatesCoordinatorResult:
   if (account_info is not None):
     period_from = as_utc((current - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0))
@@ -85,7 +89,11 @@ async def async_refresh_electricity_rates_data(
           await remove_no_active_rate()
       elif raise_no_active_rate is not None:
         await raise_no_active_rate()
-      return None
+      # Keep what is cached rather than handing back nothing. An agreement can be missing for
+      # a while around a renewal, and nothing here left the off peak and rate sensors frozen
+      # on whatever they last said. The cached rates run out by themselves within a day or
+      # two, and the sensors say unknown from then.
+      return existing_rates_result
     elif remove_no_active_rate is not None:
       await remove_no_active_rate()
 
@@ -102,9 +110,18 @@ async def async_refresh_electricity_rates_data(
             missing_dispatches = True
             break
 
-      if missing_dispatches:
+      # Wait for them for a while. Rates without them would read peak under a charge that is
+      # running, and the off peak sensor would go off and come back on once they arrived. But
+      # only for a while: dispatches that never come mean rates that never come either, and
+      # the standard off peak hours are still right without them.
+      if missing_dispatches and (dispatches_wait_until is None or current < dispatches_wait_until):
         _LOGGER.debug("Dispatches not available for intelligent tariff. Using existing rate information")
         return existing_rates_result
+      if missing_dispatches and existing_rates_result is None:
+        _LOGGER.warning(
+          f"Smart charging dispatches for {target_mpan}/{target_serial_number} still haven't loaded, so rates "
+          "are being used without them for now; charging slots will be added once the dispatches arrive"
+        )
 
     new_rates = None
     raised_exception = None
@@ -305,6 +322,54 @@ async def async_remove_no_active_tariff(hass, mprn: str, serial_number: str):
     safe_repair_key(REPAIR_NO_ACTIVE_TARIFF, mprn, serial_number)
   )
 
+def rates_stale_since(result: ElectricityRatesCoordinatorResult | None, current: datetime,
+                      failing: bool = False) -> datetime | None:
+  """When the rates last refreshed, if fetching has been failing long enough to warn about.
+
+  last_evaluated only moves on a refresh that worked - one that fetched, or found nothing more
+  to fetch - and stays put through failures. Only failures count: rates that are not moving
+  because there is no tariff, or a meter has been taken off the account, already have a
+  repair of their own and a second one about the same meter only confuses (#62). `failing`
+  covers a refresh that raised outright, which leaves no error on the result behind it.
+  """
+  if result is None:
+    return None
+  if result.last_error is None and not failing:
+    return None
+  if current - result.last_evaluated >= timedelta(hours=RATES_STALE_AFTER_HOURS):
+    return result.last_evaluated
+  return None
+
+
+def update_rates_stale_issue(hass, account_id: str, mpan: str, serial_number: str,
+                             result: ElectricityRatesCoordinatorResult | None, current: datetime,
+                             failing: bool = False):
+  """Raise or clear the repair for rates that have stopped refreshing (#51).
+
+  Stale rates are silent otherwise: the sensors carry on from the cache, which looks fine until
+  it runs out at midnight and the off peak sensor stops being able to say anything.
+  """
+  key = safe_repair_key(REPAIR_ELECTRICITY_RATES_STALE, mpan, serial_number)
+  since = rates_stale_since(result, current, failing)
+  if since is None:
+    ir.async_delete_issue(hass, DOMAIN, key)
+    return
+  ir.async_create_issue(
+    hass,
+    DOMAIN,
+    key,
+    is_fixable=False,
+    severity=ir.IssueSeverity.WARNING,
+    translation_key="electricity_rates_stale",
+    translation_placeholders={
+      "account_id": account_id,
+      "mpan": mpan,
+      "serial_number": serial_number,
+      "since": as_local(since).strftime("%H:%M on %d %B"),
+    },
+  )
+
+
 async def async_setup_electricity_rates_coordinator(hass,
                                                     account_id: str,
                                                     target_mpan: str,
@@ -319,7 +384,8 @@ async def async_setup_electricity_rates_coordinator(hass,
 
   # Reset data rates as we might have new information
   hass.data[DOMAIN][account_id][key] = None
-  
+  dispatches_wait_until = now() + timedelta(minutes=RATES_DISPATCH_WAIT_MINUTES)
+
   async def async_update_electricity_rates_data():
     """Fetch data from API endpoint."""
     account_coordinator = hass.data[DOMAIN][account_id][DATA_ACCOUNT_COORDINATOR]
@@ -338,27 +404,38 @@ async def async_setup_electricity_rates_coordinator(hass,
     dispatches: dict[str, IntelligentDispatchesCoordinatorResult] = hass.data[DOMAIN][account_id].get(DATA_INTELLIGENT_DISPATCHES, {})
     rates: ElectricityRatesCoordinatorResult | None = hass.data[DOMAIN][account_id][key] if key in hass.data[DOMAIN][account_id] else None
 
-    hass.data[DOMAIN][account_id][key] = await async_refresh_electricity_rates_data(
-      current,
-      client,
-      account_info,
-      target_mpan,
-      target_serial_number,
-      is_smart_meter,
-      is_export_meter,
-      rates,
-      dispatches,
-      hass.bus.async_fire,
-      tariff_override,
-      lambda tariff, total_unique_rates: async_update_unique_rates(hass, account_id, tariff, total_unique_rates),
-      lambda: async_raise_no_active_tariff(hass, account_id, target_mpan, target_serial_number),
-      lambda: async_remove_no_active_tariff(hass, target_mpan, target_serial_number),
-      intelligent_rate_mode,
-      lambda tariff: raise_rates_empty(hass, account_id, tariff, target_mpan, target_serial_number, True, is_export_meter),
-      lambda tariff: clear_rates_empty(hass, account_id, tariff),
-      minimum_dispatch_duration_in_minutes,
-      manual_rates_config,
-    )
+    failing = False
+    try:
+      hass.data[DOMAIN][account_id][key] = await async_refresh_electricity_rates_data(
+        current,
+        client,
+        account_info,
+        target_mpan,
+        target_serial_number,
+        is_smart_meter,
+        is_export_meter,
+        rates,
+        dispatches,
+        hass.bus.async_fire,
+        tariff_override,
+        lambda tariff, total_unique_rates: async_update_unique_rates(hass, account_id, tariff, total_unique_rates),
+        lambda: async_raise_no_active_tariff(hass, account_id, target_mpan, target_serial_number),
+        lambda: async_remove_no_active_tariff(hass, target_mpan, target_serial_number),
+        intelligent_rate_mode,
+        lambda tariff: raise_rates_empty(hass, account_id, tariff, target_mpan, target_serial_number, True, is_export_meter),
+        lambda tariff: clear_rates_empty(hass, account_id, tariff),
+        minimum_dispatch_duration_in_minutes,
+        manual_rates_config,
+        dispatches_wait_until,
+      )
+    except Exception:
+      failing = True
+      raise
+    finally:
+      # A refresh that raises - a dropped connection, say - leaves no error on the result, so
+      # it is passed along here or the rates could go stale without anything saying so.
+      update_rates_stale_issue(hass, account_id, target_mpan, target_serial_number,
+                               hass.data[DOMAIN][account_id].get(key), now(), failing)
 
     return hass.data[DOMAIN][account_id][key]
 

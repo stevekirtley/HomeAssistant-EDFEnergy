@@ -275,6 +275,10 @@
       "title": "{meter_type} meter added for {account_id} ({mprn_mpan}/{serial_number})",
       "description": "A new meter has been found for your account which has an active tariff. Please reload the integration to start using this meter and associated entities."
     },
+    "electricity_rates_stale": {
+      "title": "Electricity rates aren't updating ({mpan}/{serial_number})",
+      "description": "The integration hasn't been able to refresh the electricity rates for meter {mpan}/{serial_number} on account {account_id} since {since}. Everything keeps running on the rates it already has, which EDF publish up to the end of tomorrow, but once those run out the current rate and off peak sensors will show unknown until fresh rates arrive.\n\nThe most common cause is the integration losing its sign-in to EDF. Check Settings > Devices & services for a request to re-authenticate EDF Energy (UK), and if there isn't one, try reloading the integration. The Home Assistant logs will say what went wrong. This notice clears itself once the rates refresh."
+    },
     "tariff_rates_empty": {
       "title": "{meter_type} {tariff_code} rates are empty for {account_id} ({mprn_mpan}/{serial_number})",
       "description": "One of your meters ({mprn_mpan}/{serial_number}) is associated with tariff \"{tariff_code}\" for product \"{product_code}\", but no longer seems to be returning new rates. This can occur if your tariff has ended but you have not been moved to a new one, or if there is a temporary issue with the EDF Energy rate feed. Please contact EDF Energy if the issue persists."

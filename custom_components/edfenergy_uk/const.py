@@ -245,6 +245,7 @@ REPAIR_INTELLIGENT_DEVICE_CHANGED = "intelligent_device_changed_{}"
 REPAIR_INTELLIGENT_DEVICE_ADDED = "intelligent_device_added_{}"
 REPAIR_INTELLIGENT_DEVICE_REMOVED = "intelligent_device_removed_{}"
 REPAIR_TARIFF_RATES_EMPTY = "tariff_rates_empty_{}_{}"
+REPAIR_ELECTRICITY_RATES_STALE = "electricity_rates_stale_{}_{}"
 REPAIR_TARGET_RATE_NOT_SUPPORTED = "target_rate_not_supported"
 REPAIR_AUTH_TOKEN_EXPIRING_SOON = "auth_token_expiring_soon_{}"
 REPAIR_API_KEY_NEEDED = "api_key_needed_{}"
@@ -298,6 +299,21 @@ GAP_MINIMUM_AGE = timedelta(hours=72)
 GAP_MAXIMUM_AGE = timedelta(days=30)
 
 COORDINATOR_REFRESH_IN_SECONDS = 60
+
+# How long a smart charging tariff's rates wait for the dispatches after a start or reload. The
+# wait stops the off peak sensor flicking off and back on under a charge while the dispatches
+# load, which is a second or two when they are cached. Without a cap, dispatches that never
+# arrive left the rates, and every sensor built on them, empty until the next restart.
+RATES_DISPATCH_WAIT_MINUTES = 10
+
+# How long the off peak and current rate sensors keep their last state when there are no
+# rates at all, before saying unknown rather than holding a state nothing backs any more. Long
+# enough to cover a start, including the wait for dispatches above.
+RATES_MISSING_HOLD_MINUTES = 15
+
+# Rates that have not refreshed for this long raise a repair. EDF publish to the end of
+# tomorrow, so this leaves at least a day before the cached rates run out.
+RATES_STALE_AFTER_HOURS = 6
 DISCOVERY_REFRESH_IN_HOURS = 2
 
 INTELLIGENT_DEVICE_KIND_ELECTRIC_VEHICLES = "ELECTRIC_VEHICLES"

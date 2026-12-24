@@ -28,6 +28,7 @@ from ..storage.off_peak_history import (
 from ..storage.intelligent_dispatches import async_load_cached_intelligent_dispatches
 
 from .base import EDFEnergyElectricitySensor
+from ..const import RATES_MISSING_HOLD_MINUTES
 from ..utils.attributes import dict_to_typed_dict
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,6 +64,8 @@ class EDFEnergyElectricityOffPeak(CoordinatorEntity, EDFEnergyElectricitySensor,
     self._account_id = account_id
     self._intelligent_device_ids = list(intelligent_device_ids or [])
     self._dispatch_repair_done = False
+    # When the rates went missing, so the last state is only held for so long (see below).
+    self._rates_missing_since = None
 
     self.entity_id = generate_entity_id("binary_sensor.{}", self.unique_id, hass=hass)
 
@@ -95,6 +98,21 @@ class EDFEnergyElectricityOffPeak(CoordinatorEntity, EDFEnergyElectricitySensor,
     """Determine if current rate is off peak."""
     current = now()
     rates = self.coordinator.data.rates if self.coordinator is not None and self.coordinator.data is not None else None
+    if rates is None:
+      # No rates at all. Briefly that is a start or reload still loading them, and the last
+      # state stands so nothing flickers. Beyond that nothing backs it any more, and holding it
+      # was how the sensor came to sit on a stale on or off indefinitely (#51).
+      if self._rates_missing_since is None:
+        self._rates_missing_since = current
+      if (self._state is not None and
+          current - self._rates_missing_since >= timedelta(minutes=RATES_MISSING_HOLD_MINUTES)):
+        _LOGGER.warning(f"No electricity rates for '{self._mpan}/{self._serial_number}', so off peak is unknown until they load")
+        self._state = None
+        self._attributes["current_start"] = None
+        self._attributes["current_end"] = None
+    else:
+      self._rates_missing_since = None
+
     if (rates is not None):
       _LOGGER.debug(f"Updating EDFEnergyElectricityOffPeak for '{self._mpan}/{self._serial_number}'")
 
@@ -121,6 +139,15 @@ class EDFEnergyElectricityOffPeak(CoordinatorEntity, EDFEnergyElectricitySensor,
         else:
           self._attributes["next_start"] = time.start
           self._attributes["next_end"] = time.end
+
+      # Rates that stop before now mean they have not been refreshed for a day or more, which
+      # the stale rates repair reports. Off would be a guess presented as fact: that is what sent
+      # the sensor off at midnight with the car still charging when a token went stale (#51).
+      # An empty list is left alone - there are no rates to run out, and it has a repair of its own.
+      if len(rates) > 0 and not any(rate["start"] <= current < rate["end"] for rate in rates):
+        self._state = None
+        self._attributes["current_start"] = None
+        self._attributes["current_end"] = None
 
       # Accumulate off-peak windows from the current rates data. The span these rates cover
       # is passed along so that windows inside it which are still to come can be corrected
@@ -204,8 +231,8 @@ class EDFEnergyElectricityOffPeak(CoordinatorEntity, EDFEnergyElectricitySensor,
       self._state = None if state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN) or state.state is None else state.state.lower() == 'on'
       self._attributes = dict_to_typed_dict(state.attributes)
 
-    if (self._state is None):
-      self._state = False
+    # An unknown state stays unknown. Turning it into off made a restart look like the end of
+    # an off peak window to anything triggered on the sensor going off.
 
     self._off_peak_history, self._dispatch_repair_done = await async_load_off_peak_history_store(
       self._hass, self._mpan, self._serial_number

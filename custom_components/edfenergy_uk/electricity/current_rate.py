@@ -7,6 +7,8 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, callback
 
+from datetime import timedelta
+
 from homeassistant.util.dt import (now)
 from homeassistant.helpers.update_coordinator import (
   CoordinatorEntity,
@@ -18,6 +20,7 @@ from homeassistant.components.sensor import (
 )
 
 from .base import (EDFEnergyElectricitySensor)
+from ..const import RATES_MISSING_HOLD_MINUTES
 from ..utils.attributes import dict_to_typed_dict
 from ..coordinators.electricity_rates import ElectricityRatesCoordinatorResult
 
@@ -37,6 +40,8 @@ class EDFEnergyElectricityCurrentRate(CoordinatorEntity, EDFEnergyElectricitySen
     self._state = None
     self._last_updated = None
     self._electricity_price_cap = electricity_price_cap
+    # When the rates went missing, so the last rate is only held for so long.
+    self._rates_missing_since = None
     self._account_id = account_id
 
     self._attributes = {
@@ -99,10 +104,24 @@ class EDFEnergyElectricityCurrentRate(CoordinatorEntity, EDFEnergyElectricitySen
     # Find the current rate. We only need to do this every half an hour
     current = now()
     rates_result: ElectricityRatesCoordinatorResult = self.coordinator.data if self.coordinator is not None and self.coordinator.data is not None else None
-    if (rates_result is not None):
+    if rates_result is None or rates_result.rates is None:
+      # No rates at all. Hold the last rate while a start or reload loads them, then say
+      # unknown: a rate nothing backs any longer is how this sat on the off peak price while
+      # the off peak sensor said otherwise (#51).
+      if self._rates_missing_since is None:
+        self._rates_missing_since = current
+      held = current - self._rates_missing_since < timedelta(minutes=RATES_MISSING_HOLD_MINUTES)
+      rates = None
+    else:
+      self._rates_missing_since = None
+      held = False
+      rates = rates_result.rates
+
+    if not held:
       _LOGGER.debug(f"Updating EDFEnergyElectricityCurrentRate for '{self._mpan}/{self._serial_number}'")
 
-      rate_information = get_current_rate_information(rates_result.rates, current)
+      # With no rates this finds no rate, which says unknown below.
+      rate_information = get_current_rate_information(rates, current) if rates is not None else None
 
       if rate_information is not None:
         self._attributes = {

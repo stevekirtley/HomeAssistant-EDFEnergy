@@ -150,7 +150,10 @@ async def test_when_account_info_is_none_then_existing_rates_returned():
     assert clear_rates_empty_called == False
 
 @pytest.mark.asyncio
-async def test_when_no_active_rates_then_none_returned():
+async def test_when_no_active_rates_then_existing_rates_kept():
+  # Returning None here left every sensor on these rates frozen on its last state for as long
+  # as the agreement was missing (#51). The cached rates are kept instead and run out by
+  # themselves, and the repair is still raised.
   expected_rates = create_rate_data(period_from, period_to, [1, 2])
   mock_api_called = False
   async def async_mocked_get_electricity_rates(*args, **kwargs):
@@ -204,10 +207,9 @@ async def test_when_no_active_rates_then_none_returned():
       clear_rates_empty=clear_rates_empty
     )
 
-    assert retrieved_rates is None
+    assert retrieved_rates is existing_rates
     assert mock_api_called == False
     assert raise_no_active_tariff_called == True
-    raise_no_active_tariff_called == True
     assert len(actual_fired_events.keys()) == 0
     assert raise_rates_empty_called == False
     assert clear_rates_empty_called == False
