@@ -13,7 +13,8 @@ passed back untouched when booking.
 Slot times are local (Europe/London), as they are for Flextras hours, and are converted
 to UTC instants here so the rest of the integration never has to think about it.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
+import re
 from zoneinfo import ZoneInfo
 
 from homeassistant.util.dt import as_utc
@@ -58,6 +59,46 @@ def _parse_slot(slot) -> dict | None:
   }
 
 
+# EDF's slot ids spell the slot out: SLOT-<event>-<yyyy>-<mm>-<dd>-<start hour>-<end hour>.
+_SLOT_ID = re.compile(r"^SLOT-.+-(\d{4}-\d{2}-\d{2})-(\d{2})-(\d{2})$")
+
+
+def _slot_from_id(slot_id, status) -> dict | None:
+  """The booked slot rebuilt from its id, for a screen that no longer lists the slots.
+
+  Once the booking window closes EDF lock the booking in and stop listing the slots
+  (meta.energyEvents comes back empty), but the banner still names the slot booked. An
+  end hour of 00 is midnight at the end of the day; anything else that does not run
+  forwards is unreadable rather than guessed at.
+  """
+  match = _SLOT_ID.match(slot_id) if isinstance(slot_id, str) else None
+  if match is None:
+    return None
+  date, start_hour, end_hour = match.groups()
+  start = _slot_datetime(date, f"{start_hour}:00")
+  if start is None:
+    return None
+  if end_hour == "00":
+    end = as_utc((datetime.strptime(date, "%Y-%m-%d") + timedelta(days=1)).replace(tzinfo=UK_TZ))
+  else:
+    end = _slot_datetime(date, f"{end_hour}:00")
+  if end is None or end <= start:
+    return None
+  return {
+    "slot_id": slot_id,
+    "day_label": None,
+    "date": date,
+    "start_time": f"{start_hour}:00",
+    "end_time": f"{end_hour}:00",
+    "status": status,
+    "selected": True,
+    # A locked booking cannot be moved, so it is not offered as a slot to book.
+    "available": False,
+    "start": start,
+    "end": end,
+  }
+
+
 def parse_free_energy_events(response_body) -> dict | None:
   """The events on offer, each with its slots and which one (if any) is booked.
 
@@ -86,14 +127,28 @@ def parse_free_energy_events(response_body) -> dict | None:
     if isinstance(event_id, str):
       banners[event_id] = component["props"]
 
-  events = []
+  # An event normally comes with its slots in meta. Once the booking is locked in EDF
+  # drop it from meta and only the banner is left, so the banner alone has to do.
+  raw_by_id = {}
   for raw in raw_events:
-    if not isinstance(raw, dict) or not isinstance(raw.get("id"), str):
-      continue
+    if isinstance(raw, dict) and isinstance(raw.get("id"), str):
+      raw_by_id.setdefault(raw["id"], raw)
+  for event_id in banners:
+    raw_by_id.setdefault(event_id, {"id": event_id})
+
+  events = []
+  for raw in raw_by_id.values():
     slots = [s for s in (_parse_slot(slot) for slot in raw.get("availableSlots") or []) if s is not None]
-    slots.sort(key=lambda s: s["start"])
     props = banners.get(raw["id"], {})
     selected = next((s["slot_id"] for s in slots if s["selected"]), None)
+    # EDF's own view of the booking wins over what the slots say, with the slots as
+    # the fallback for a screen whose banner has nothing to say.
+    selected_slot_id = props.get("selectedId") or selected
+    if selected_slot_id is not None and all(s["slot_id"] != selected_slot_id for s in slots):
+      rebuilt = _slot_from_id(selected_slot_id, props.get("bookingStatus") or "SELECTED")
+      if rebuilt is not None:
+        slots.append(rebuilt)
+    slots.sort(key=lambda s: s["start"])
     description = props.get("desc")
     events.append({
       "id": raw["id"],
@@ -101,9 +156,7 @@ def parse_free_energy_events(response_body) -> dict | None:
       "description": " ".join(description) if isinstance(description, list) else description,
       "booking_status": props.get("bookingStatus"),
       "booking_status_label": props.get("bookingStatusLabel"),
-      # EDF's own view of the booking wins over what the slots say, with the slots as
-      # the fallback for a screen whose banner has nothing to say.
-      "selected_slot_id": props.get("selectedId") or selected,
+      "selected_slot_id": selected_slot_id,
       "change_deadline": props.get("bookingSheetDesc"),
       "terms_url": props.get("tcLink"),
       "slots": slots,

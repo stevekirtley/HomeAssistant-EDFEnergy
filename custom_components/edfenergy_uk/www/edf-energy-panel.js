@@ -1622,8 +1622,13 @@
         const dirty = sel !== booked;
         const chosen = slots.find(s => s.slot_id === sel);
         const bookedSlot = slots.find(s => s.slot_id === booked);
+        // Once changes close EDF lock the booking in and offer no other slots.
+        const locked = ev.booking_status === 'LOCKED';
+        // Nothing left that could be booked or moved to - a locked booking, or every slot
+        // gone - so there is no grid to pick from and no button to press.
+        const bookable = !locked && slots.some(s => s.status === 'AVAILABLE' || s.status === 'SELECTED');
         const badge = booked
-          ? `<span class="status-pill on">Booked</span>`
+          ? `<span class="status-pill on">${locked ? esc(ev.booking_status_label || 'Locked in') : 'Booked'}</span>`
           : `<span class="status-pill">Not booked</span>`;
         const slotLabel = s => `${esc(s.day_label || formatDateOnly(s.date))} ${esc(s.start_time)}&ndash;${esc(s.end_time)}`;
 
@@ -1675,6 +1680,7 @@
             </div>
             ${ev.description ? `<div class="section-info" style="padding-top:0">${esc(ev.description)}</div>` : ''}
             ${held}
+            ${bookable ? `
             ${grid}
             ${pendingNote}
             <div class="flex-actions">
@@ -1686,7 +1692,7 @@
                 ${!dirty || !chosen || this._feeBusy ? 'disabled' : ''}>
                 ${this._feeBusy ? 'Saving&hellip;' : (booked ? 'Move booking' : 'Book')}
               </button>
-            </div>
+            </div>` : ''}
             ${ev.terms_url ? `<div class="section-info"><a href="${esc(ev.terms_url)}" target="_blank" rel="noopener">Terms and conditions</a></div>` : ''}`;
       }).join('');
     }

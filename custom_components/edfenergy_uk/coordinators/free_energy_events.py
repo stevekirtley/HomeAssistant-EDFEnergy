@@ -133,7 +133,22 @@ async def async_refresh_free_energy_events(
       last_error=Exception("Free energy events unavailable"),
     )
 
-  sessions = windows_to_sessions(selected_windows(parsed["events"]))
+  windows = selected_windows(parsed["events"])
+  sessions = windows_to_sessions(windows)
+
+  # EDF still say a slot is booked but its times could not be read - a slot id in a shape
+  # not seen before, say. Keep the window already known for that event rather than drop a
+  # booking the customer still holds.
+  if existing_result is not None:
+    resolved = {event_id for event_id, _, _ in windows}
+    for event in parsed["events"]:
+      if event.get("selected_slot_id") is None or event["id"] in resolved:
+        continue
+      kept = [s for s in existing_result.sessions if s.code.startswith(f"{SOURCE}_{event['id']}_")]
+      if kept:
+        _LOGGER.warning("Could not read the times of the %s slot booked; keeping the window already known", event["id"])
+        sessions = sorted(sessions + kept, key=lambda s: s.start)
+
   _LOGGER.debug("Free energy events: %d event(s) on offer, %d slot(s) booked",
                 len(parsed["events"]), len(sessions))
   return FreeEnergyEventsCoordinatorResult(current, 1, sessions, True, parsed["active"], parsed["events"])

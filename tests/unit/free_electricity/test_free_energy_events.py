@@ -427,3 +427,115 @@ async def test_the_booking_is_kept_when_only_a_different_event_is_on_offer():
   other["components"][0]["energyEventId"] = "new_year"
   other["meta"]["energyEvents"][0]["id"] = "new_year"
   assert await _feed_history_after(other) == [BOOKED_CODE]
+
+# ── once the booking is locked in (#75) ──────────────────────────────────────
+# Captured from EDF on 24 December 2026, after changes closed at 23:59 on the 23rd. The
+# banner still names the slot, but meta no longer lists any slots at all.
+
+LOCKED = {"version": "1.0", "active": True, "components": [
+  {"id": "free_event_banner_1", "type": "FREE_EVENT_CHRISTMAS", "order": 1, "status": "SUCCESS",
+   "energyEventId": "christmas", "props": {
+     "tcText": "Terms and conditions",
+     "tcLink": "https://www.edfenergy.com/christmas-free-electricity-offer-terms-conditions",
+     "bookingStatus": "LOCKED", "bookingStatusLabel": "Locked in",
+     "title": "You’re all set for Christmas!",
+     "desc": ["Your free hours are booked for Boxing Day, 8am - 4pm."],
+     "selectedId": "SLOT-christmas-2026-12-26-08-16"}},
+], "meta": {"generatedAt": "2026-12-24T11:50:48.138Z", "energyEvents": []}}
+
+
+def test_a_locked_booking_is_still_read_from_the_banner():
+  parsed = parse_free_energy_events(LOCKED)
+
+  assert [e["id"] for e in parsed["events"]] == ["christmas"]
+  event = parsed["events"][0]
+  assert event["booking_status"] == "LOCKED"
+  assert event["selected_slot_id"] == "SLOT-christmas-2026-12-26-08-16"
+  assert selected_windows(parsed["events"]) == [("christmas", BOXING_DAY_8AM, BOXING_DAY_4PM)]
+
+
+def test_the_rebuilt_slot_reads_like_the_listed_one_but_cannot_be_booked():
+  slot_ = parse_free_energy_events(LOCKED)["events"][0]["slots"][0]
+
+  assert (slot_["date"], slot_["start_time"], slot_["end_time"]) == ("2026-12-26", "08:00", "16:00")
+  assert slot_["status"] == "LOCKED"
+  assert slot_["selected"] is True
+  assert slot_["available"] is False
+
+
+def test_a_locked_slot_cannot_be_moved():
+  with pytest.raises(ValueError, match="no longer available"):
+    resolve_slot(parse_free_energy_events(LOCKED)["events"], None, "SLOT-christmas-2026-12-26-08-16", None, None)
+
+
+@pytest.mark.parametrize("slot_id,start,end", [
+  ("SLOT-christmas-2026-12-25-00-08", datetime(2026, 12, 25, 0, 0, tzinfo=timezone.utc), datetime(2026, 12, 25, 8, 0, tzinfo=timezone.utc)),
+  ("SLOT-christmas-2026-12-25-08-16", datetime(2026, 12, 25, 8, 0, tzinfo=timezone.utc), datetime(2026, 12, 25, 16, 0, tzinfo=timezone.utc)),
+  ("SLOT-christmas-2026-12-26-16-00", datetime(2026, 12, 26, 16, 0, tzinfo=timezone.utc), datetime(2026, 12, 27, 0, 0, tzinfo=timezone.utc)),
+  ("SLOT-new-year-2027-07-01-08-16", datetime(2027, 7, 1, 7, 0, tzinfo=timezone.utc), datetime(2027, 7, 1, 15, 0, tzinfo=timezone.utc)),
+])
+def test_every_slot_shape_is_read_from_its_id_in_local_time(slot_id, start, end):
+  locked = dict(LOCKED, components=[dict(LOCKED["components"][0],
+    props=dict(LOCKED["components"][0]["props"], selectedId=slot_id))])
+
+  assert selected_windows(parse_free_energy_events(locked)["events"]) == [("christmas", start, end)]
+
+
+@pytest.mark.parametrize("slot_id", ["SLOT-christmas-2026-12-26-16-08", "christmas-boxing-day", "SLOT-christmas-2026-13-26-08-16"])
+def test_a_slot_id_that_does_not_read_gives_no_window_rather_than_a_guess(slot_id):
+  locked = dict(LOCKED, components=[dict(LOCKED["components"][0],
+    props=dict(LOCKED["components"][0]["props"], selectedId=slot_id))])
+
+  assert selected_windows(parse_free_energy_events(locked)["events"]) == []
+
+
+@pytest.mark.asyncio
+async def test_locking_in_keeps_the_same_session():
+  """The code must not change when the booking locks, or the feed would treat it as moved."""
+  async def booked():
+    return REAL
+
+  async def locked():
+    return LOCKED
+
+  before = await async_refresh_free_energy_events(NOW, booked, None)
+  after = await async_refresh_free_energy_events(
+    NOW + timedelta(minutes=REFRESH_RATE_IN_MINUTES_FREE_ENERGY_EVENTS), locked, before)
+
+  assert [s.code for s in after.sessions] == [s.code for s in before.sessions] == ["free_energy_event_christmas_202612260800"]
+
+
+@pytest.mark.asyncio
+async def test_a_booked_slot_whose_times_cannot_be_read_keeps_the_known_window():
+  unreadable = dict(LOCKED, components=[dict(LOCKED["components"][0],
+    props=dict(LOCKED["components"][0]["props"], selectedId="christmas-boxing-day"))])
+
+  async def fetch():
+    return unreadable
+
+  previous = FreeEnergyEventsCoordinatorResult(NOW - timedelta(hours=2), 1,
+    windows_to_sessions([("christmas", BOXING_DAY_8AM, BOXING_DAY_4PM)]), active=True)
+  result = await async_refresh_free_energy_events(NOW, fetch, previous)
+
+  assert [s.code for s in result.sessions] == ["free_energy_event_christmas_202612260800"]
+
+
+@pytest.mark.asyncio
+async def test_a_locked_booking_stays_on_the_calendar():
+  """#75: the window vanished from the feed the morning the booking locked."""
+  current = datetime(2026, 12, 24, 6, 0, tzinfo=timezone.utc)
+
+  async def booked():
+    return REAL
+
+  async def locked():
+    return LOCKED
+
+  hass = _hass(await async_refresh_free_energy_events(current, booked, None))
+  first = refresh_free_electricity_sessions(current, hass, ACCOUNT_ID, None, lambda t, p: None)
+  hass.data[DOMAIN][ACCOUNT_ID][DATA_FREE_ENERGY_EVENTS.format(ACCOUNT_ID)] = await async_refresh_free_energy_events(
+    current + timedelta(hours=2), locked, hass.data[DOMAIN][ACCOUNT_ID][DATA_FREE_ENERGY_EVENTS.format(ACCOUNT_ID)])
+  refresh_free_electricity_sessions(current + timedelta(hours=2), hass, ACCOUNT_ID, first, lambda t, p: None)
+
+  history = hass.data[DOMAIN][ACCOUNT_ID][DATA_FREE_ELECTRICITY_SESSIONS_HISTORY.format(ACCOUNT_ID)]
+  assert [s.code for s in history] == ["free_energy_event_christmas_202612260800"]
