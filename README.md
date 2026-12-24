@@ -6,28 +6,6 @@
 [![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-%23EA4AAA?logo=github)](https://github.com/sponsors/stevekirtley)
 [![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/stevekirtley)
 
-> ## IMPORTANT: on Home Assistant 2026.11 or later? Read this before you update
->
-> 2026.11 brought HACS into Home Assistant as the **Marketplace**, and the Marketplace won't
-> update an integration whose folder has changed name. Coming from 20.x or older, the update
-> fails with *"changed its domain from edf_energy to edfenergy_uk"*.
->
-> **Don't delete the integration or press "Delete and uninstall".** Follow
-> **[Updating with the Marketplace](https://stevekirtley.github.io/HomeAssistant-EDFEnergy/migrations/version_21/#updating-with-the-marketplace-home-assistant-202611-and-later)**
-> instead. It has a screenshot of every step, and your entities, history and automations
-> all come across intact.
-
-> ## Updating to 21.0.0? There is one step to finish by hand
->
-> Version 21 moves the integration into a new folder and nothing moves across on its own.
-> What you do depends on the version you are coming from, so follow the guide - it has
-> screenshots of every prompt:
->
-> **[Updating To Version 21](https://stevekirtley.github.io/HomeAssistant-EDFEnergy/migrations/version_21/)**
->
-> On **20.1.0**, update to **20.1.1 first** and restart. Going straight to version 21 stops the
-> integration loading and every entity goes unavailable until the move is finished by hand.
-
 A fork based on [BottlecapDave's HomeAssistant-OctopusEnergy](https://github.com/BottlecapDave/HomeAssistant-OctopusEnergy) (MIT licensed), adapted for EDF Energy customers. EDF Energy uses the same underlying Kraken platform as Octopus Energy, so the core API integration carries over with minimal changes.
 No longer listed as a fork as code has deviated significantly from the original library, and to facilitate adding to HACS. 
 
