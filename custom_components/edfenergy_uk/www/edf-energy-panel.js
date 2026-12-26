@@ -73,7 +73,7 @@
   // reused for whatever Weekend Saver turns into. Flip to true to restore it.
   // The tabs built from entity state, which therefore want re-rendering when a coordinator
   // refreshes. The rest are fed from the websocket commands and sit still until asked.
-  const LIVE_TABS = ['overview', 'charging'];
+  const LIVE_TABS = ['overview', 'charging', 'perks'];
 
   const SHOW_SUNDAY_SAVER_CARD = false;
 
@@ -188,6 +188,24 @@
     if (FREE_SESSION_SOURCE_LABEL[source]) return FREE_SESSION_SOURCE_LABEL[source];
     if (!source) return 'Free electricity';
     return source.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  // Merge before filtering so an active overnight session keeps its original start.
+  function upcomingFreeSessions(windows, now = Date.now()) {
+    const sessions = [];
+    const sorted = windows.filter(w => w.start && w.end && new Date(w.end) > new Date(w.start))
+      .sort((a, b) => new Date(a.start) - new Date(b.start));
+    for (const w of sorted) {
+      const last = sessions[sessions.length - 1];
+      const label = freeSessionSourceLabel(w.source);
+      if (last && new Date(w.start) <= new Date(last.end)) {
+        if (new Date(w.end) > new Date(last.end)) last.end = w.end;
+        if (!last.labels.includes(label)) last.labels.push(label);
+      } else {
+        sessions.push({ start: w.start, end: w.end, labels: [label] });
+      }
+    }
+    return sessions.filter(w => new Date(w.end) > now);
   }
 
   // ── Styles ────────────────────────────────────────────────────────────────────
@@ -751,7 +769,8 @@
         de?.last_changed, oe?.last_changed, se?.last_changed,
         fse?.attributes?.football_free_electricity_enabled,
         fse?.attributes?.football_enrollment_auto_detected,
-        (fse?.attributes?.free_electricity_windows || []).map(w => w.code).join(','),
+        (fse?.attributes?.free_electricity_windows || []).map(w =>
+          [w.code, w.start, w.end, w.source, dispatchStatus(w.start, w.end)].join(':')).join(','),
         authExpiry?.state,
         ids.chargeTarget ? hass.states[ids.chargeTarget]?.last_changed : '',
         ids.targetTime   ? hass.states[ids.targetTime]?.last_changed   : '',
@@ -766,7 +785,7 @@
       this._lastChanged = token;
       this._hass = hass;
 
-      // Only the overview and smart charging tabs are built from these entities. The
+      // Only the live tabs are built from these entities. The
       // others move with the websocket payloads instead, and re-rendering under them tears
       // the consumption chart out of the DOM and rebuilds it for nothing. The tab switch
       // renders anyway, so they catch up the moment it matters.
@@ -3074,7 +3093,7 @@
               </div>`;
     }
 
-    _renderPerksView(dayFreeSessions) {
+    _renderPerksView(upcoming) {
       return `
         ${this._renderAdventCard()}
         ${this._renderPowerPerksFeedCard()}
@@ -3082,7 +3101,7 @@
         ${this._renderFlextrasCard()}
         ${this._renderFreeHoursCard()}
         ${this._renderSundaySaverCard()}
-        ${this._renderFreeSessionsCard(dayFreeSessions)}
+        ${this._renderFreeSessionsCard(upcoming, true)}
         ${this._renderReferralsCard()}`;
     }
 
@@ -3181,11 +3200,11 @@
       `;
     }
 
-    _renderFreeSessionsCard(dayFreeSessions) {
+    _renderFreeSessionsCard(sessions = [], upcoming = false) {
       return `
-              ${dayFreeSessions.length ? `<div class="card">
-                <div class="section-title">Free Electricity Sessions</div>
-                ${dayFreeSessions.map(w => {
+              ${sessions.length ? `<div class="card">
+                <div class="section-title">${upcoming ? 'Current &amp; Upcoming Free Electricity' : 'Free Electricity Sessions'}</div>
+                ${sessions.map(w => {
                       const status = dispatchStatus(w.start, w.end);
                       const colour = DISPATCH_COLOUR[status];
                       return `
@@ -3193,11 +3212,11 @@
                           <div class="dot" style="background:${colour}"></div>
                           <div class="info">
                             <div class="time-str">
-                              ${formatTime(w.start)} – ${formatTime(w.end)}
+                              ${upcoming ? formatWindowLabel(w.start, w.end) : formatTime(w.start) + " – " + formatTime(w.end)}
                               <span class="duration">(${formatDuration(w.start, w.end)})</span>
                             </div>
                             <div class="meta">
-                              <span>${esc(freeSessionSourceLabel(w.source))}</span>
+                              <span>${esc(upcoming ? w.labels.join(' + ') : freeSessionSourceLabel(w.source))}</span>
                               <span class="badge" style="background:${colour}">${DISPATCH_LABEL[status]}</span>
                             </div>
                           </div>
@@ -3268,6 +3287,7 @@
         ${this._renderFreeHoursCard()}
         ${this._renderSundaySaverCard()}
         ${this._renderApiKeyCard()}
+        ${this._renderFreeSessionsCard(ctx.upcoming, true)}
         ${this._renderHistory(ctx)}
         ${this._renderTabsToggleCard()}
         ${this._renderSupportCard()}`;
@@ -3357,7 +3377,12 @@
       const offPeakWindows      = this._parseOffPeakWindows(oe);
       const sundaySaverWindows  = this._parseSundaySaverWindows(se);
       const freeSessionWindows  = this._parseFreeSessionWindows(fse);
-      const dates               = this._allDates(dispatches, offPeakWindows, sundaySaverWindows, freeSessionWindows);
+      const now = Date.now();
+      const upcoming = upcomingFreeSessions(freeSessionWindows, now);
+      // Keep both halves of an active overnight session out of completed history.
+      const historyEnd = upcoming.length ? Math.min(now, Date.parse(upcoming[0].start)) : now;
+      const completed = freeSessionWindows.filter(w => Date.parse(w.end) <= historyEnd);
+      const dates = this._allDates(dispatches, offPeakWindows, sundaySaverWindows, completed);
 
       // Open on today, not on dates[0]. The list is newest first, and until Flextras the
       // newest date was always today or tomorrow, so dates[0] was a reasonable default.
@@ -3382,7 +3407,7 @@
         .filter(w => localDateKey(w.start) === this._selectedDateKey)
         .sort((a, b) => new Date(a.start) - new Date(b.start));
 
-      const dayFreeSessions = freeSessionWindows
+      const dayFreeSessions = completed
         .filter(w => localDateKey(w.start) === this._selectedDateKey)
         .sort((a, b) => new Date(a.start) - new Date(b.start));
 
@@ -3393,7 +3418,7 @@
 
       const ctx = {
         de, oe, se, fse, ids, dates, idx, canOlder, canNewer, hasAny,
-        dispatches, startedDispatches, dayDispatches, dayOffPeak, daySundaySaver, dayFreeSessions,
+        dispatches, startedDispatches, dayDispatches, dayOffPeak, daySundaySaver, dayFreeSessions, upcoming,
       };
 
       // With the flag off there is one tab and it is the overview, so the switch below
@@ -3404,7 +3429,7 @@
       if (tab === 'account')      body = this._renderAccountView();
       else if (tab === 'usage')   body = this._renderUsageView();
       else if (tab === 'predictor') body = this._renderPredictorView();
-      else if (tab === 'perks')   body = this._renderPerksView(dayFreeSessions);
+      else if (tab === 'perks')   body = this._renderPerksView(upcoming);
       else if (tab === 'charging') body = this._renderChargingView(ctx);
       else                        body = this._renderOverviewView(ctx);
 
