@@ -12,12 +12,14 @@ from custom_components.edfenergy_uk.const import DATA_PREDICTOR, DOMAIN, PREDICT
 from custom_components.edfenergy_uk.predictor import (
   MAX_OUTLOOK_DAYS,
   MAX_TEXT,
+  apply_firm,
   async_get_predictor,
   band_for,
   parse_factors,
   parse_outlook,
   parse_scores,
   parse_tomorrow,
+  soften,
 )
 
 # Shaped on the live feeds.
@@ -40,11 +42,29 @@ TOMORROW = {
   "date": "2026-10-17", "status": "firm", "free": False, "marginal": False,
   "windows": [], "free_hours": 0, "cheapest_hour": "12:00", "cheapest_hour_price": 123.01,
   "night_block_possible": False, "source": "N2EX day-ahead hourly auction via Nord Pool",
+  "freephase": {"published": True, "slots": 46},
 }
+TODAY = "2026-10-16"
 
 SCORES = {
-  "summary": {"outlook_scored_days": 11, "outlook_correct": 11, "dayahead_rule_note": "Matched every window."},
-  "days": [{"date": "2026-09-25", "dow": "Fri", "actual": "not free", "outlook": "unlikely", "result": "correct"}],
+  "summary": {"hog_scored_days": 19, "hog_correct": 19, "hog_maybe_days": 3, "hog_maybe_free": 1,
+              "outlook_scored_days": 19, "outlook_correct": 19, "unscored_days": 0,
+              "verdict_note": "Scored on the call the site was showing.",
+              "dayahead_rule_note": "Matched every window."},
+  "days": [
+    {"date": "2026-12-25", "dow": "Fri", "result": "NO",
+     "actual": {"free": False, "windows": [], "confirmed": False, "cheapest": 96.0},
+     "verdict": {"free": False, "source": "outlook", "chance": 0.182}, "hit": True},
+    {"date": "2026-12-26", "dow": "Sat", "result": "YES",
+     "actual": {"free": True, "confirmed": True,
+                "windows": [{"start": "23:00", "end": "06:00", "hours": 7, "start_date": "2026-12-26",
+                             "end_date": "2026-12-27", "overnight": True}]},
+     "verdict": {"free": None, "source": "outlook", "chance": 0.475}, "maybe": True},
+    {"date": "2026-12-27", "dow": "Sun", "result": "YES",
+     "actual": {"free": True, "confirmed": True, "windows": []},
+     "verdict": {"free": True, "source": "dayahead"}, "hit": True},
+    {"date": "2026-12-28", "dow": "Mon", "actual": None, "outlook": {}},
+  ],
 }
 
 
@@ -154,13 +174,54 @@ def test_factors_that_are_not_factors_are_empty(factors):
 # ── Tomorrow ──────────────────────────────────────────────────────────────────
 
 def test_tomorrow_is_read():
-  tomorrow = parse_tomorrow(TOMORROW)
+  tomorrow = parse_tomorrow(TOMORROW, TODAY)
 
   assert tomorrow["date"] == "2026-10-17"
   assert tomorrow["status"] == "firm"
   assert tomorrow["free"] == False
   assert tomorrow["cheapest_hour"] == "12:00"
   assert tomorrow["cheapest_hour_price"] == 123.01
+  assert tomorrow["freephase_published"] == True
+  assert tomorrow["state"] == "no"
+
+# ── the site's reading of the call ─────────────────────────────────────
+
+def test_a_provisional_call_is_not_yet_rather_than_no():
+  # The feed leaves `free` null until EDF publish. Reading that as a no had the tab calling
+  # a normal day every morning before anyone could know; the site says "not yet".
+  data = {**TOMORROW, "status": "provisional", "free": None, "freephase": {"published": False},
+          "message": "Not a no until they do."}
+  tomorrow = parse_tomorrow(data, TODAY)
+
+  assert tomorrow["free"] is None
+  assert tomorrow["state"] == "pending"
+  assert tomorrow["message"] == "Not a no until they do."
+
+def test_a_feed_still_holding_today_is_a_settled_call():
+  # Between midnight and the morning run the feed describes today, not tomorrow. The site
+  # shows "come back later" and quotes today's call in the past tense.
+  assert parse_tomorrow(TOMORROW, "2026-10-17")["state"] == "later"
+  assert parse_tomorrow(TOMORROW, "2026-10-18")["state"] == "later"
+
+def test_a_free_call_is_yes():
+  assert parse_tomorrow({**TOMORROW, "free": True}, TODAY)["state"] == "yes"
+
+def test_a_near_miss_is_close_and_not_a_no():
+  data = {**TOMORROW, "marginal": True, "near_hours": ["09:00", "10:00"], "night_block_possible": True,
+          "night_avg_price": 11.7}
+  tomorrow = parse_tomorrow(data, TODAY)
+
+  assert tomorrow["state"] == "close"
+  assert tomorrow["near_hours"] == ["09:00", "10:00"]
+  assert tomorrow["night_avg_price"] == 11.7
+
+def test_a_marginal_flag_does_not_outrank_a_yes():
+  assert parse_tomorrow({**TOMORROW, "free": True, "marginal": True}, TODAY)["state"] == "yes"
+
+def test_freephase_is_only_published_when_the_feed_says_so():
+  assert parse_tomorrow({**TOMORROW, "freephase": {"published": False}}, TODAY)["freephase_published"] == False
+  assert parse_tomorrow({**TOMORROW, "freephase": "yes"}, TODAY)["freephase_published"] == False
+  assert parse_tomorrow({**TOMORROW, "freephase": None}, TODAY)["freephase_published"] == False
 
 def test_a_free_day_with_windows_is_read():
   data = {**TOMORROW, "free": True, "free_hours": 4,
@@ -235,13 +296,13 @@ def test_a_window_missing_the_new_fields_is_still_read():
   (True, True),
   (1, True),       # unambiguous, and reading it as "not free" would hide a free day
   (False, False),
-  ("no", False),   # a string is not an answer, and "no" is especially not a yes
-  ("true", False),
-  (None, False),
   (0, False),
+  (None, None),    # the feed's "not yet" - neither a yes nor a no
+  ("no", None),    # a string is not an answer, and "no" is especially not a yes
+  ("true", None),
 ])
-def test_free_is_only_free_when_the_feed_says_so(value, expected):
-  assert parse_tomorrow({**TOMORROW, "free": value})["free"] == expected
+def test_free_is_a_yes_a_no_or_nothing(value, expected):
+  assert parse_tomorrow({**TOMORROW, "free": value}, TODAY)["free"] == expected
 
 @pytest.mark.parametrize("data", [None, {}, {"status": "firm"}, "nope"])
 def test_tomorrow_without_a_date_is_nothing(data):
@@ -253,10 +314,113 @@ def test_tomorrow_without_a_date_is_nothing(data):
 def test_the_record_is_read():
   scores = parse_scores(SCORES)
 
-  assert scores["correct"] == 11
-  assert scores["scored_days"] == 11
-  assert scores["note"] == "Matched every window."
-  assert len(scores["days"]) == 1
+  # The site's headline is the hog's tally, not the outlook's own.
+  assert scores["correct"] == 19
+  assert scores["scored_days"] == 19
+  assert scores["maybe_days"] == 3
+  assert scores["maybe_free"] == 1
+  assert scores["note"] == "Scored on the call the site was showing."
+  assert len(scores["days"]) == 4
+
+def test_each_day_carries_the_site_s_mark():
+  days = {d["date"]: d for d in parse_scores(SCORES)["days"]}
+
+  assert days["2026-12-25"]["mark"] == "Correct"
+  assert days["2026-12-25"]["called"] == "not free"
+  assert days["2026-12-25"]["free"] == False
+  # A day the outlook only called possible is neither right nor wrong on the site.
+  assert days["2026-12-26"]["mark"] == "Called possible"
+  assert days["2026-12-26"]["called"] == "possible"
+  assert days["2026-12-26"]["windows"][0]["overnight"] == True
+  assert days["2026-12-27"]["source"] == "dayahead"
+  # A day still ahead has nothing to say yet, and must not be read as a no.
+  assert days["2026-12-28"]["result"] is None
+  assert days["2026-12-28"]["free"] is None
+  assert days["2026-12-28"]["mark"] is None
+
+def test_an_unconfirmed_free_day_is_a_maybe_not_a_yes():
+  data = {**SCORES, "days": [{"date": "2026-10-10", "result": "MAYBE", "unverified": True,
+                              "actual": {"free": True, "confirmed": False}}]}
+  day = parse_scores(data)["days"][0]
+
+  assert day["result"] == "MAYBE"
+  assert day["mark"] == "Not scored"
+
+def test_an_older_feed_with_only_the_outlook_tally_still_reads():
+  data = {"summary": {"outlook_scored_days": 11, "outlook_correct": 10, "dayahead_rule_note": "Old note."}}
+  scores = parse_scores(data)
+
+  assert (scores["correct"], scores["scored_days"]) == (10, 11)
+  assert scores["note"] == "Old note."
+
+
+# ── The week ahead once a day is settled ──────────────────────────────────────
+
+def _outlook(*dates):
+  return parse_outlook({"days": [{"date": d, "chance": 0.9, "summary": "Conditions look set for free hours: windy."}
+                                 for d in dates]})
+
+def test_the_firm_call_replaces_the_model_s_guess_for_its_day():
+  tomorrow = parse_tomorrow({**TOMORROW, "free": True,
+                             "windows": [{"start": "23:00", "end": "06:00", "overnight": True}]}, TODAY)
+  outlook = apply_firm(_outlook("2026-10-17", "2026-10-18"), tomorrow, None)
+
+  assert outlook["days"][0]["firm"]["word"] == "Free power"
+  assert outlook["days"][0]["firm"]["published"] == True
+  assert outlook["days"][0]["firm"]["windows"][0]["overnight"] == True
+  assert outlook["days"][1]["firm"] is None
+  # The model's words are still there underneath, as on the site.
+  assert outlook["days"][1]["band"] == "Looks likely"
+
+@pytest.mark.parametrize("free,marginal,expected", [
+  (True, False, "Free power"),
+  (False, True, "Near miss"),
+  (False, False, "Normal day"),
+])
+def test_a_settled_day_reads_as_the_site_s_row(free, marginal, expected):
+  tomorrow = parse_tomorrow({**TOMORROW, "free": free, "marginal": marginal}, TODAY)
+
+  assert apply_firm(_outlook("2026-10-17"), tomorrow, None)["days"][0]["firm"]["word"] == expected
+
+def test_a_provisional_call_settles_nothing():
+  tomorrow = parse_tomorrow({**TOMORROW, "status": "provisional", "free": None}, TODAY)
+
+  assert apply_firm(_outlook("2026-10-17"), tomorrow, None)["days"][0]["firm"] is None
+
+def test_the_record_settles_a_day_the_call_has_moved_on_from():
+  outlook = apply_firm(_outlook("2026-12-26", "2026-12-28"), None, parse_scores(SCORES))
+
+  assert outlook["days"][0]["firm"]["word"] == "Free power"
+  assert outlook["days"][1]["firm"] is None
+
+def test_the_firm_call_outranks_the_record():
+  tomorrow = parse_tomorrow({**TOMORROW, "date": "2026-12-26", "free": False}, "2026-12-25")
+  outlook = apply_firm(_outlook("2026-12-26"), tomorrow, parse_scores(SCORES))
+
+  assert outlook["days"][0]["firm"]["word"] == "Normal day"
+
+def test_no_outlook_is_left_alone():
+  assert apply_firm(None, parse_tomorrow(TOMORROW, TODAY), None) is None
+
+
+# ── The model's words ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("given,expected", [
+  ("Conditions look set for free hours: strong winds.", "Conditions could line up for free hours: strong winds."),
+  ("There is a chance of free hours if the wind holds.", "An outside chance of free hours if the wind holds."),
+  ("Not enough surplus expected.", "Not enough surplus expected."),
+  (None, None),
+])
+def test_the_lead_in_is_softened_as_the_site_softens_it(given, expected):
+  assert soften(given) == expected
+
+def test_the_outlook_carries_the_softened_summary_and_the_likely_hours():
+  data = {"days": [{"date": "2026-12-27", "chance": 0.8, "likely_hours": [4, 5, 23, "bad", 31, True],
+                    "summary": "Conditions look set for free hours: strong winds."}]}
+  day = parse_outlook(data)["days"][0]
+
+  assert day["summary"].startswith("Conditions could line up")
+  assert day["likely_hours"] == ["04:00", "05:00", "23:00"]
 
 @pytest.mark.parametrize("data", [None, {}, {"summary": "good"}, "nope"])
 def test_a_record_without_a_summary_is_nothing(data):

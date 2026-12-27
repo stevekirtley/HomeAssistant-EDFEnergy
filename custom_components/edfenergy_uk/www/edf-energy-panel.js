@@ -559,6 +559,7 @@
     .level.likely { background: rgba(76,175,80,0.18); color: #2e7d32; }
     .level.good { background: rgba(139,195,74,0.2); color: #558b2f; }
     .level.possible { background: rgba(255,167,38,0.2); color: #ef6c00; }
+    .level.wrong { background: rgba(229,57,53,0.16); color: #c62828; }
     .predictor-day .figure-right { text-align: right; }
     .banner {
       display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
@@ -2062,8 +2063,8 @@
           <div>
             <div class="section-title" style="padding-left:0">Power Perks Predictor</div>
             <div class="section-info" style="padding:0">
-              Will EDF give away free electricity? This reads the day-ahead auction and the week's
-              weather. Check the latest from anywhere at
+              Will EDF give away free electricity? This reads EDF's published FreePhase rates, the
+              day-ahead auction and the week's weather. Check the latest from anywhere at
               <a href="${esc(site)}" target="_blank" rel="noopener noreferrer">powerperkspredictor.app</a>.
             </div>
           </div>
@@ -2087,45 +2088,102 @@
         </div>`;
     }
 
+    // A free window, written the way the site writes it: an overnight block says so, and
+    // carries the evening it opens on, because "23:00 - 06:00" alone reads as one evening.
+    _predictorWindow(w) {
+      const span = [w.start, w.end].filter(Boolean).join(' - ');
+      return w.overnight ? `overnight ${span}` : span;
+    }
+
+    _predictorPrice(t) {
+      // The auction clears in £/MWh. The feed is a bare number and an earlier panel read it as pence.
+      const price = t.cheapest_hour_price;
+      if (price === null || price === undefined) return '';
+      return `£${price.toFixed(2)}/MWh${t.cheapest_hour ? ` at ${esc(t.cheapest_hour)}` : ''}`;
+    }
+
     _renderPredictorTomorrow(art) {
       const t = this._predictor?.tomorrow;
       if (!t) return '';
-      // 'firm' means it has read the published auction rather than forecast it, which is the
-      // difference between a call and a guess - so it is worth saying which this is.
-      const firm = (t.status || '').toLowerCase() === 'firm';
+      // The feed's own states, read the way the site reads them: a feed still holding
+      // today's date is a settled call, a provisional call is "not yet" and never a no,
+      // then yes, a near miss, or no.
+      const state = t.state || 'no';
+      const outlookDay = (this._predictor?.outlook?.days || []).find(d => d.date === t.date);
+      const windows = t.windows.map(w => this._predictorWindow(w)).join(' · ');
+      const published = t.freephase_published === true;
+
+      let heading, pill, verdict, lines = [];
+      if (state === 'later') {
+        heading = `Today${t.date ? ` - ${esc(formatDay(t.date))}` : ''}`;
+        pill = '<span class="pill-past">Settled</span>';
+        verdict = 'Come back after 11am';
+        lines.push("Tomorrow's call lands once EDF publish their rates, usually around midday.");
+        if (t.status === 'firm') {
+          lines.push(t.free ? `Today's call was YES: ${esc(windows)}.`
+            : t.marginal ? "Today's call was a near miss: nothing at zero." : "Today's call was NO.");
+        }
+      } else if (state === 'pending') {
+        heading = `Tomorrow${t.date ? ` - ${esc(formatDay(t.date))}` : ''}`;
+        pill = '<span class="pill-upcoming">Not yet</span>';
+        verdict = "Not yet - EDF haven't published";
+        lines.push(esc(t.message || 'The day-ahead auction has not been published. Check back after 11:00.'));
+        if (outlookDay?.band) lines.push(`Outlook says ${esc(outlookDay.band.toLowerCase())}${outlookDay.summary ? `: ${esc(outlookDay.summary)}` : '.'}`);
+      } else {
+        heading = `Tomorrow${t.date ? ` - ${esc(formatDay(t.date))}` : ''}`;
+        pill = `<span class="pill-live">${published ? "EDF's rates" : 'Auction'}</span>`;
+        if (state === 'yes') {
+          verdict = 'Free electricity expected';
+          if (windows) lines.push(esc(windows));
+          lines.push(published
+            ? 'EDF have priced FreePhase at zero for these hours, the strongest signal there is. A Power Perk is only confirmed when EDF text you.'
+            : 'The auction cleared at or below zero. EDF have not published their rates yet, and only their text confirms a Power Perk.');
+        } else if (state === 'close') {
+          verdict = 'Too close to call';
+          lines.push(`No hour cleared at £0, but the cheapest was only ${this._predictorPrice(t)}${t.near_hours.length ? `, and ${t.near_hours.map(esc).join(', ')} sat under £5` : ''}.`);
+          lines.push("EDF's call could go either way. Watch for their text.");
+        } else {
+          verdict = 'No free electricity expected';
+          lines.push(published
+            ? 'EDF have priced FreePhase above zero all day, a normal electricity day.'
+            : `No hour cleared at £0. The cheapest was ${this._predictorPrice(t)}, so a normal electricity day.`);
+        }
+      }
 
       return `
         <div class="card">
           <div class="section-title" style="display:flex;align-items:center;gap:8px">
-            <span style="flex:1">Tomorrow${t.date ? ` - ${esc(formatDay(t.date))}` : ''}</span>
-            ${t.status ? `<span class="${firm ? 'pill-live' : 'pill-past'}">${esc(humanise(t.status))}</span>` : ''}
+            <span style="flex:1">${heading}</span>
+            ${pill}
           </div>
           <div class="predictor-tomorrow">
-            ${t.free ? `<img class="predictor-art small" src="${esc(art('next-art.webp'))}" alt="" width="242" height="208" loading="lazy">` : ''}
+            ${state === 'yes' ? `<img class="predictor-art small" src="${esc(art('mascot.webp'))}" alt="" width="180" height="139" loading="lazy">` : ''}
             <div style="flex:1;min-width:180px">
-              <div class="predictor-verdict">${t.free ? 'Free electricity expected' : t.marginal ? 'Close, but probably not free' : 'No free electricity expected'}</div>
-              ${t.windows.length
-                ? `<div class="sub">${t.windows.map(w => {
-                    // A window that crosses midnight is labelled the way the site labels
-                    // it. "Tomorrow, 23:00 - 06:00" on its own reads as one evening and
-                    // sends people to bed a day late.
-                    const span = [w.start, w.end].filter(Boolean).join(' - ');
-                    return esc(w.overnight ? `overnight ${span}` : span);
-                  }).join(' · ')}</div>`
-                : ''}
-              <div class="kv"><span class="k">Cheapest hour</span><span class="v">${t.cheapest_hour ? esc(t.cheapest_hour) : '—'}${
-                t.cheapest_hour_price !== null && t.cheapest_hour_price !== undefined ? ` at ${t.cheapest_hour_price.toFixed(1)}p` : ''}</span></div>
-              ${t.free_hours ? `<div class="kv"><span class="k">Free hours</span><span class="v">${t.free_hours}</span></div>` : ''}
-              ${t.night_block_possible ? `<div class="kv"><span class="k">Overnight block</span><span class="v">Possible</span></div>` : ''}
+              <div class="predictor-verdict">${verdict}</div>
+              ${lines.map(l => `<div class="sub">${l}</div>`).join('')}
+              ${state !== 'pending' && this._predictorPrice(t) ? `<div class="kv"><span class="k">Cheapest hour</span><span class="v">${this._predictorPrice(t)}</span></div>` : ''}
+              ${state === 'yes' && t.free_hours ? `<div class="kv"><span class="k">Free hours</span><span class="v">${t.free_hours}</span></div>` : ''}
+              ${t.night_block_possible ? `<div class="kv"><span class="k">Overnight block</span><span class="v">Possible${t.night_avg_price !== null && t.night_avg_price !== undefined ? ` - night average £${t.night_avg_price}/MWh` : ''}</span></div>` : ''}
             </div>
           </div>
-          ${t.source ? `<div class="section-info">${esc(t.source)}</div>` : ''}
+          ${t.source && state !== 'later' ? `<div class="section-info">${esc(t.source)}</div>` : ''}
         </div>`;
     }
 
     _renderPredictorOutlook() {
       const o = this._predictor?.outlook;
       if (!o || !o.days.length) return '';
+
+      // Once the day-ahead call or the record has settled a day, the row shows that rather
+      // than the model's guess - the same override the site makes.
+      const settled = d => {
+        const f = d.firm;
+        const wins = f.windows.map(w => this._predictorWindow(w)).join(', ');
+        if (f.kind === 'free') return `${f.published ? 'EDF have priced FreePhase at zero' : 'Auction cleared at zero'}: free power expected${wins ? ` ${esc(wins)}` : ''}.`;
+        if (f.kind === 'near_miss') return `Auction is in and it's a near miss: cheapest hour £${f.cheapest_hour_price ?? '?'}/MWh, nothing at zero. EDF's call could go either way.`;
+        if (f.kind === 'unconfirmed') return 'FreePhase went to zero but no text was captured, so this is indicated rather than confirmed.';
+        return `${f.published ? 'EDF have priced FreePhase above zero all day' : 'Auction is in: no hour cleared at zero'}, a normal day.`;
+      };
 
       return `
         <div class="card">
@@ -2134,10 +2192,13 @@
             <div class="row predictor-day">
               <div class="main">
                 <div class="title">${esc(formatDay(d.date))}
-                  ${d.band ? `<span class="level ${esc(d.tone || 'unknown')}">${esc(d.band)}</span>` : ''}
+                  ${d.firm ? `<span class="level ${esc(d.firm.tone)}">${esc(d.firm.word)}</span>`
+                    : d.band ? `<span class="level ${esc(d.tone || 'unknown')}">${esc(d.band)}</span>` : ''}
                 </div>
-                ${d.summary ? `<div class="sub">${esc(d.summary)}</div>` : ''}
-                ${d.factors.length
+                ${d.firm ? `<div class="sub">${settled(d)}</div>`
+                  : `${d.summary ? `<div class="sub">${esc(d.summary)}</div>` : ''}
+                     ${d.likely_hours.length ? `<div class="sub">Most likely hours: ${d.likely_hours.map(esc).join(', ')}</div>` : ''}`}
+                ${!d.firm && d.factors.length
                   ? `<div class="predictor-factors">${d.factors.map(f =>
                       `<span class="factor"><ha-icon icon="${PREDICTOR_ICON[f.kind] || 'mdi:information-outline'}"></ha-icon>${esc(f.text)}${
                         f.trend ? ` <span class="trend">${f.trend === 'up' ? '↑' : f.trend === 'down' ? '↓' : '→'}</span>` : ''}</span>`).join('')}</div>`
@@ -2151,6 +2212,10 @@
       const s = this._predictor?.scores;
       if (!s) return '';
       const hasTally = s.correct !== null && s.correct !== undefined && s.scored_days;
+      // The last nine settled days, newest last, as the site's outcomes strip shows them.
+      const recent = s.days.filter(d => d.result).slice(-9);
+      const resultWord = d => d.result === 'YES' ? 'Free power' : d.result === 'NO' ? 'No free power' : 'Unconfirmed';
+      const markTone = d => d.mark === 'Correct' ? 'likely' : d.mark === 'Wrong' ? 'wrong' : 'possible';
 
       return `
         <div class="card">
@@ -2158,11 +2223,19 @@
           ${hasTally ? `
             <div class="figures">
               <div class="figure">
-                <div class="label">Outlook called right</div>
+                <div class="label">Called right</div>
                 <div class="amount">${s.correct} of ${s.scored_days}</div>
-                <div class="sub">days scored so far</div>
+                <div class="sub">${s.maybe_days ? `${s.maybe_days} more only called possible, so ${s.maybe_days === 1 ? 'it counts' : 'they count'} neither way${s.maybe_free ? ` (${s.maybe_free} went free)` : ''}` : 'days scored so far'}</div>
               </div>
             </div>` : ''}
+          ${recent.map(d => `
+            <div class="row predictor-day">
+              <div class="main">
+                <div class="title">${esc(formatDay(d.date))} <span class="sub" style="display:inline">${resultWord(d)}</span></div>
+                ${d.windows.length ? `<div class="sub">${esc(d.windows.map(w => this._predictorWindow(w)).join(', '))}${d.confirmed ? " - EDF's text" : ''}</div>` : ''}
+              </div>
+              ${d.mark ? `<div class="figure-right"><span class="level ${markTone(d)}">${esc(d.mark)}</span></div>` : ''}
+            </div>`).join('')}
           ${s.note ? `<div class="section-info">${esc(s.note)}</div>` : ''}
         </div>`;
     }
