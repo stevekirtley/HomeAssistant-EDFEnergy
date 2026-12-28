@@ -33,6 +33,12 @@ When the current or next free electricity session ends. Same selection rule and 
 
 A calendar of every known session, on while one is in progress. Sessions already finished today stay on the calendar until the day rolls over.
 
+## Free Electricity Now
+
+`binary_sensor.edf_energy_{{ACCOUNT_ID}}_free_electricity_now`
+
+On while a free electricity session is in progress, from any source. It stays on across back-to-back sessions, such as an overnight Power Perks window that is split at midnight.
+
 ## Free Electricity Session Events
 
 `event.edf_energy_{{ACCOUNT_ID}}_free_electricity_session_events`

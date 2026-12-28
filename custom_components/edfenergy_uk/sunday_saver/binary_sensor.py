@@ -14,6 +14,7 @@ from homeassistant.helpers.event import (
   async_track_state_change_event,
 )
 
+from ..coordinators.free_electricity_sessions import FreeElectricitySessionsCoordinatorResult
 from ..coordinators.sunday_saver import SundaySaverCoordinatorResult
 
 _LOGGER = logging.getLogger(__name__)
@@ -22,25 +23,30 @@ _UNAVAILABLE_STATES = {STATE_UNAVAILABLE, STATE_UNKNOWN}
 
 
 class EDFEnergySundaySaverFreeElectricity(CoordinatorEntity, BinarySensorEntity, RestoreEntity):
-  """Binary sensor: on while within a Sunday Saver or event free electricity window.
+  """Binary sensor: on while within a free electricity window from any source.
 
-  Sunday Saver takes precedence — if both windows overlap, Sunday Saver wins.
+  Sunday Saver and event windows are read from their own source. Everything else (Power Perks,
+  Flextras hours, booked free energy events) comes from the merged free electricity sessions,
+  the same feed the calendar and session sensors use.
   State is driven by three mechanisms in order of precision:
     1. Exact point-in-time triggers at each window's start and end.
     2. A safeguard that re-evaluates at :01 and :31 every minute.
     3. An immediate evaluation on HA startup so a restart mid-window is handled.
   """
 
-  def __init__(self, hass: HomeAssistant, coordinator, account_id: str):
+  def __init__(self, hass: HomeAssistant, coordinator, sessions_coordinator, account_id: str):
     CoordinatorEntity.__init__(self, coordinator)
+    self._sessions_coordinator = sessions_coordinator
     self._account_id = account_id
     self._state = False
     self._cancel_start = None
     self._cancel_end = None
     self._cancel_event_start = None
     self._cancel_event_end = None
+    self._cancel_session_boundary = None
     self._cancel_safeguard = None
     self._cancel_event_sensor_tracking = None
+    self._cancel_sessions_listener = None
     self.entity_id = generate_entity_id("binary_sensor.{}", self.unique_id, hass=hass)
 
   # ── Entity properties ──────────────────────────────────────────────────────
@@ -100,11 +106,24 @@ class EDFEnergySundaySaverFreeElectricity(CoordinatorEntity, BinarySensorEntity,
       return False
     return start <= current <= end
 
+  def _get_sessions(self):
+    result: FreeElectricitySessionsCoordinatorResult | None = (
+      self._sessions_coordinator.data if self._sessions_coordinator is not None else None
+    )
+    return result.events if result is not None else []
+
+  def _evaluate_sessions(self, current: datetime) -> bool:
+    # The end is exclusive so the trigger at a session's end sees it as over, while a session
+    # starting at that same moment keeps the sensor on.
+    return any(s.start <= current < s.end for s in self._get_sessions())
+
   def _evaluate(self, result: SundaySaverCoordinatorResult | None, current: datetime) -> bool:
-    """Return True if within any free window. Sunday Saver takes precedence."""
-    if self._evaluate_sunday_saver(result, current):
-      return True
-    return self._evaluate_event(current)
+    """Return True if within any free window."""
+    return (
+      self._evaluate_sunday_saver(result, current)
+      or self._evaluate_event(current)
+      or self._evaluate_sessions(current)
+    )
 
   # ── Trigger scheduling ─────────────────────────────────────────────────────
 
@@ -133,8 +152,9 @@ class EDFEnergySundaySaverFreeElectricity(CoordinatorEntity, BinarySensorEntity,
       @callback
       def _on_end(_now):
         _LOGGER.debug(f"Sunday Saver window ended for account {self._account_id}")
-        # Sunday Saver just ended — check whether an event window is still active
-        self._state = self._evaluate_event(ha_now())
+        # Sunday Saver just ended — check whether another window is still active
+        current = ha_now()
+        self._state = self._evaluate_event(current) or self._evaluate_sessions(current)
         self.async_write_ha_state()
       self._cancel_end = async_track_point_in_time(self.hass, _on_end, result.end)
       _LOGGER.debug(f"Scheduled Sunday Saver end trigger at {result.end} for account {self._account_id}")
@@ -168,15 +188,43 @@ class EDFEnergySundaySaverFreeElectricity(CoordinatorEntity, BinarySensorEntity,
       @callback
       def _on_event_end(_now):
         _LOGGER.debug(f"Event free electricity window ended for account {self._account_id}")
-        # Event just ended — check whether Sunday Saver is still active
+        # Event just ended — check whether another window is still active
         r = self._sunday_saver_result()
-        self._state = self._evaluate_sunday_saver(r, ha_now())
+        current = ha_now()
+        self._state = self._evaluate_sunday_saver(r, current) or self._evaluate_sessions(current)
         self.async_write_ha_state()
       self._cancel_event_end = async_track_point_in_time(self.hass, _on_event_end, end)
       _LOGGER.debug(f"Scheduled event free electricity end trigger at {end} for account {self._account_id}")
 
+  def _schedule_session_trigger(self):
+    """Schedule a re-evaluation at the next start or end of any session."""
+    if self._cancel_session_boundary:
+      self._cancel_session_boundary()
+      self._cancel_session_boundary = None
+
+    current = ha_now()
+    boundaries = [t for s in self._get_sessions() for t in (s.start, s.end) if t > current]
+    if not boundaries:
+      return
+
+    @callback
+    def _on_boundary(_now):
+      self._cancel_session_boundary = None
+      self._refresh_from_sessions()
+
+    self._cancel_session_boundary = async_track_point_in_time(self.hass, _on_boundary, min(boundaries))
+
+  @callback
+  def _refresh_from_sessions(self) -> None:
+    """Re-evaluate state and reschedule whenever the sessions refresh or one starts or ends."""
+    new_state = self._evaluate(self._sunday_saver_result(), ha_now())
+    self._schedule_session_trigger()
+    if new_state != self._state:
+      self._state = new_state
+      self.async_write_ha_state()
+
   def _cancel_all_triggers(self):
-    for attr in ('_cancel_start', '_cancel_end', '_cancel_event_start', '_cancel_event_end'):
+    for attr in ('_cancel_start', '_cancel_end', '_cancel_event_start', '_cancel_event_end', '_cancel_session_boundary'):
       cancel = getattr(self, attr)
       if cancel:
         cancel()
@@ -204,6 +252,7 @@ class EDFEnergySundaySaverFreeElectricity(CoordinatorEntity, BinarySensorEntity,
     self._state = self._evaluate(result, current)
     self._schedule_sunday_saver_triggers(result)
     self._schedule_event_triggers()
+    self._schedule_session_trigger()
     self.async_write_ha_state()
     _LOGGER.debug(
       f"EDFEnergySundaySaverFreeElectricity initialised for account {self._account_id}: "
@@ -227,6 +276,9 @@ class EDFEnergySundaySaverFreeElectricity(CoordinatorEntity, BinarySensorEntity,
     self._cancel_safeguard = async_track_time_change(
       self.hass, _safeguard, minute=[1, 31], second=0
     )
+
+    if self._sessions_coordinator is not None:
+      self._cancel_sessions_listener = self._sessions_coordinator.async_add_listener(self._refresh_from_sessions)
 
     # Re-schedule event triggers whenever the event sensor values change
     start_id = f"sensor.edf_energy_{self._account_id}_event_free_start"
@@ -255,3 +307,6 @@ class EDFEnergySundaySaverFreeElectricity(CoordinatorEntity, BinarySensorEntity,
     if self._cancel_event_sensor_tracking:
       self._cancel_event_sensor_tracking()
       self._cancel_event_sensor_tracking = None
+    if self._cancel_sessions_listener:
+      self._cancel_sessions_listener()
+      self._cancel_sessions_listener = None

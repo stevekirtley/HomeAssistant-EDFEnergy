@@ -35,6 +35,7 @@ from .const import (
   DATA_INTELLIGENT_DEVICES,
   DATA_INTELLIGENT_DISPATCHES_COORDINATOR,
   DATA_FLEXTRAS_COORDINATOR,
+  DATA_FREE_ELECTRICITY_SESSIONS_COORDINATOR,
   DATA_SUNDAY_SAVER_COORDINATOR,
   DOMAIN,
 
@@ -92,7 +93,8 @@ async def async_setup_main_sensors(hass, entry, async_add_entities):
 
   sunday_saver_coordinator = hass.data[DOMAIN][account_id].get(DATA_SUNDAY_SAVER_COORDINATOR.format(account_id))
   if sunday_saver_coordinator is not None:
-    entities.append(EDFEnergySundaySaverFreeElectricity(hass, sunday_saver_coordinator, account_id))
+    sessions_coordinator = hass.data[DOMAIN][account_id].get(DATA_FREE_ELECTRICITY_SESSIONS_COORDINATOR.format(account_id))
+    entities.append(EDFEnergySundaySaverFreeElectricity(hass, sunday_saver_coordinator, sessions_coordinator, account_id))
 
   flextras_coordinator = hass.data[DOMAIN][account_id].get(DATA_FLEXTRAS_COORDINATOR.format(account_id))
   if flextras_coordinator is not None:
