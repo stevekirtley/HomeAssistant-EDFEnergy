@@ -616,6 +616,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#free-electricity-now" class="md-nav__link">
+    <span class="md-ellipsis">
+      Free Electricity Now
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#free-electricity-session-events" class="md-nav__link">
     <span class="md-ellipsis">
       Free Electricity Session Events
@@ -1233,6 +1242,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#free-electricity-now" class="md-nav__link">
+    <span class="md-ellipsis">
+      Free Electricity Now
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#free-electricity-session-events" class="md-nav__link">
     <span class="md-ellipsis">
       Free Electricity Session Events
@@ -1331,6 +1349,9 @@
 <h2 id="free-electricity-session">Free Electricity Session<a class="headerlink" href="#free-electricity-session" title="Permanent link">#</a></h2>
 <p><code>calendar.edf_energy_{{ACCOUNT_ID}}_free_electricity_session</code></p>
 <p>A calendar of every known session, on while one is in progress. Sessions already finished today stay on the calendar until the day rolls over.</p>
+<h2 id="free-electricity-now">Free Electricity Now<a class="headerlink" href="#free-electricity-now" title="Permanent link">#</a></h2>
+<p><code>binary_sensor.edf_energy_{{ACCOUNT_ID}}_free_electricity_now</code></p>
+<p>On while a free electricity session is in progress, from any source. It stays on across back-to-back sessions, such as an overnight Power Perks window that is split at midnight.</p>
 <h2 id="free-electricity-session-events">Free Electricity Session Events<a class="headerlink" href="#free-electricity-session-events" title="Permanent link">#</a></h2>
 <p><code>event.edf_energy_{{ACCOUNT_ID}}_free_electricity_session_events</code></p>
 <p>Fires whenever the set of sessions changes, and hourly as a heartbeat. Its <code>events</code> attribute lists today's and upcoming sessions in the same shape as the upstream Octopus Energy integration, so tools built for that, such as Predbat, work unchanged. <code>free_electricity_windows</code> carries the last 60 days of history for the panel.</p>
@@ -1429,7 +1450,7 @@
       
     </span>
     <nav>
-      stevekirtley, stevekirtley
+      stevekirtley, stevekirtley, thewillwilson
     </nav>
   </span>
 

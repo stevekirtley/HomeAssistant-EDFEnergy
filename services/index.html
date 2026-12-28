@@ -955,6 +955,15 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#edfenergy_ukrepair_meter_exchange_statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      edfenergy_uk.repair_meter_exchange_statistics
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#edfenergy_ukrefresh_previous_consumption_data" class="md-nav__link">
     <span class="md-ellipsis">
       edfenergy_uk.refresh_previous_consumption_data
@@ -1592,6 +1601,15 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#edfenergy_ukrepair_meter_exchange_statistics" class="md-nav__link">
+    <span class="md-ellipsis">
+      edfenergy_uk.repair_meter_exchange_statistics
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#edfenergy_ukrefresh_previous_consumption_data" class="md-nav__link">
     <span class="md-ellipsis">
       edfenergy_uk.refresh_previous_consumption_data
@@ -1908,6 +1926,21 @@
 <h2 id="miscellaneous">Miscellaneous<a class="headerlink" href="#miscellaneous" title="Permanent link">#</a></h2>
 <h3 id="edfenergy_ukpurge_invalid_external_statistic_ids">edfenergy_uk.purge_invalid_external_statistic_ids<a class="headerlink" href="#edfenergy_ukpurge_invalid_external_statistic_ids" title="Permanent link">#</a></h3>
 <p>For removing all external statistics that are associated with meters that don't have an active tariff. This is useful if you've been using the integration and obtained new smart meters.</p>
+<h3 id="edfenergy_ukrepair_meter_exchange_statistics">edfenergy_uk.repair_meter_exchange_statistics<a class="headerlink" href="#edfenergy_ukrepair_meter_exchange_statistics" title="Permanent link">#</a></h3>
+<p>For tidying up after a smart meter exchange. Before 21.2.1 a meter exchanged on the same MPAN or MPRN could be left with statistics for days it wasn't fitted: the old meter picked up the new meter's readings for the days EDF listed both, and a refresh of the new meter gave it a standing charge for every day before it was installed. Either way the energy dashboard counts those days twice.</p>
+<p>This removes the hours outside the meter's dates from all of its statistics (consumption, cost, cost including standing charge, and the peak/off peak splits), and leaves everything inside them as it was. The dates come from EDF: when a meter was fitted, and, for a meter that has been taken out, when its replacement was. If EDF have since dropped the old meter from your account, its end is taken from the one meter that replaced it. Give <code>first_day</code> or <code>last_day</code> to set either date yourself.</p>
+<p>By default it changes nothing and returns a report of what it would remove, per statistic. Run it like that first and check the figures, then run it again with <code>confirm: true</code>.</p>
+<div class="highlight"><pre><span></span><code><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">edfenergy_uk.repair_meter_exchange_statistics</span>
+<span class="nt">data</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">serial_number</span><span class="p">:</span><span class="w"> </span><span class="s">"21L1234567"</span>
+<span class="w">  </span><span class="nt">mpan</span><span class="p">:</span><span class="w"> </span><span class="s">"1234567890123"</span>
+<span class="nt">response_variable</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">report</span>
+</code></pre></div>
+<p>Run it once for the old meter and once for the new one.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Statistics changed with <code>confirm: true</code> can only be put back by restoring a backup of your Home Assistant database, so take one first.</p>
+</div>
 <h3 id="edfenergy_ukrefresh_previous_consumption_data">edfenergy_uk.refresh_previous_consumption_data<a class="headerlink" href="#edfenergy_ukrefresh_previous_consumption_data" title="Permanent link">#</a></h3>
 <p>For refreshing the consumption/cost information for a given previous consumption entity. This is useful when you've just installed the integration and want old data brought in or a previous consumption sensor fails to import (e.g. data becomes available outside of the configured offset). The service will raise a notification when the refreshing starts and finishes.</p>
 <p>This service is only available for the following sensors</p>
