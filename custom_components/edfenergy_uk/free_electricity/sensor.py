@@ -13,7 +13,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.util.dt import now as ha_now
 
-from . import current_or_next_free_electricity_session_event
+from . import current_or_next_free_electricity_session_event, join_back_to_back_free_electricity_sessions
 from .base import EDFEnergyFreeElectricitySensor
 from ..coordinators.free_electricity_sessions import FreeElectricitySessionsCoordinatorResult
 from ..utils.attributes import dict_to_typed_dict
@@ -65,7 +65,12 @@ class _EDFEnergyNextFreeElectricitySessionSensor(CoordinatorEntity, EDFEnergyFre
     result: FreeElectricitySessionsCoordinatorResult = (
       self.coordinator.data if self.coordinator is not None else None
     )
-    session = current_or_next_free_electricity_session_event(current, result.events) if result is not None else None
+    # Back-to-back sessions count as one window, so the end of an overnight window split at
+    # midnight reads 06:00 all night rather than 00:00 and then 06:00.
+    session = (
+      current_or_next_free_electricity_session_event(current, join_back_to_back_free_electricity_sessions(result.events))
+      if result is not None else None
+    )
 
     if session is None:
       self._state = None

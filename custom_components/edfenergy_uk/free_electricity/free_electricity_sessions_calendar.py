@@ -8,7 +8,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from . import current_free_electricity_session_event, get_next_free_electricity_session_event
+from . import (
+  current_free_electricity_session_event,
+  get_next_free_electricity_session_event,
+  join_back_to_back_free_electricity_sessions,
+)
 from ..coordinators.free_electricity_sessions import FreeElectricitySessionsCoordinatorResult
 from .base import EDFEnergyFreeElectricitySensor
 
@@ -43,7 +47,9 @@ class EDFEnergyFreeElectricitySessionsCalendar(EDFEnergyFreeElectricitySensor, C
   @callback
   def _handle_coordinator_update(self) -> None:
     result: FreeElectricitySessionsCoordinatorResult = self.coordinator.data if self.coordinator is not None else None
-    self._events = result.events if result is not None else []
+    # Back-to-back sessions as one event, so an overnight window split at midnight doesn't
+    # turn the calendar off at 00:00 until the next refresh.
+    self._events = join_back_to_back_free_electricity_sessions(result.events if result is not None else [])
 
     current_date = utcnow()
     current_event = current_free_electricity_session_event(current_date, self._events)

@@ -12,10 +12,12 @@ When the current or next free electricity session starts, from any source. While
 
 This is the sensor to build automations on when you want to prepare for a free window without caring which scheme is running it - for example, skipping an overnight paid charge when a free window starts within the next 24 hours.
 
+Sessions that run back to back count as one window. An overnight Power Perks window published as 23:00-00:00 and 00:00-06:00 reads as 23:00 to 06:00 all night, so the end doesn't jump from midnight to 06:00 as the day rolls over. A joined window keeps the code of its first part; if its parts come from different schemes, `source` lists them in time order, separated by commas.
+
 | Attribute | Type | Description |
 |-----------|------|-------------|
 | `code` | `string` | The session's unique code |
-| `source` | `string` | Which scheme the session belongs to |
+| `source` | `string` | Which scheme the session belongs to, or schemes for back-to-back sessions from more than one |
 | `start` | `datetime` | When the session starts |
 | `end` | `datetime` | When the session ends |
 | `duration_in_minutes` | `float` | The length of the session |
@@ -33,6 +35,8 @@ When the current or next free electricity session ends. Same selection rule and 
 
 A calendar of every known session, on while one is in progress. Sessions already finished today stay on the calendar until the day rolls over.
 
+Back-to-back sessions show as one event, the same as on the session sensors, so the calendar stays on through midnight during an overnight window instead of going off at 00:00.
+
 ## Free Electricity Now
 
 `binary_sensor.edf_energy_{{ACCOUNT_ID}}_free_electricity_now`
@@ -43,7 +47,7 @@ On while a free electricity session is in progress, from any source. It stays on
 
 `event.edf_energy_{{ACCOUNT_ID}}_free_electricity_session_events`
 
-Fires whenever the set of sessions changes, and hourly as a heartbeat. Its `events` attribute lists today's and upcoming sessions in the same shape as the upstream Octopus Energy integration, so tools built for that, such as Predbat, work unchanged. `free_electricity_windows` carries the last 60 days of history for the panel.
+Fires whenever the set of sessions changes, and hourly as a heartbeat. Its `events` attribute lists today's and upcoming sessions in the same shape as the upstream Octopus Energy integration, so tools built for that, such as Predbat, work unchanged. Unlike the calendar and the session sensors it keeps back-to-back sessions apart, so an overnight window appears as its two halves either side of midnight; Predbat ignores a session that started before today's midnight. `free_electricity_windows` carries the last 60 days of history for the panel.
 
 ## Free Energy Event
 
