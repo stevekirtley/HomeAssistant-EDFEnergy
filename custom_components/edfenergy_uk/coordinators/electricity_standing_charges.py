@@ -51,7 +51,10 @@ async def async_refresh_electricity_standing_charges_data(
     raised_exception = None
     if (existing_standing_charges_result is None or current >= existing_standing_charges_result.next_refresh):
 
-      _LOGGER.info(existing_standing_charges_result.standing_charge if existing_standing_charges_result is not None else None)
+      _LOGGER.debug(
+        'Refreshing standing charges; previous standing charge: %s',
+        existing_standing_charges_result.standing_charge if existing_standing_charges_result is not None else None,
+      )
 
       last_retrieved = None
       if (existing_standing_charges_result is not None and
