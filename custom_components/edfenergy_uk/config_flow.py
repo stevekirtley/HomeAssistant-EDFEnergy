@@ -67,6 +67,9 @@ from .const import (
   CONFIG_MAIN_FOOTBALL_FREE_ELECTRICITY,
   CONFIG_MAIN_POWER_PERKS_RELAY,
   CONFIG_MAIN_SHOW_ACCOUNT_TAB,
+  CONFIG_MAIN_DEFAULT_TAB,
+  PANEL_DEFAULT_TAB,
+  PANEL_TABS,
   CONFIG_MAIN_CHARGE_TARGET_PRESETS,
   CONFIG_MAIN_READY_BY_PRESETS,
   CONFIG_MAIN_SUNDAY_SAVER_AUTO_ENROL,
@@ -735,15 +738,35 @@ class EDFEnergyAccountOptionsFlow(OptionsFlow):
 
     current = {**self._entry.options, **(user_input or {})}
 
+    tabs_on = current.get(CONFIG_MAIN_SHOW_ACCOUNT_TAB, True) == True
+    default_tab = current.get(CONFIG_MAIN_DEFAULT_TAB)
+    if default_tab not in PANEL_TABS:
+      default_tab = PANEL_DEFAULT_TAB
+
+    schema = {
+      vol.Required(
+        CONFIG_MAIN_SHOW_ACCOUNT_TAB,
+        # On by default. Somebody who has turned it off has a stored False, which this
+        # leaves alone - the default only decides for people who have never said.
+        default=current.get(CONFIG_MAIN_SHOW_ACCOUNT_TAB, True),
+      ): bool,
+    }
+    # Only with the tabs on: with them off the panel is one screen and there is nothing to
+    # open on. Somebody turning the tabs on here sees this the next time they open the form,
+    # and can set it from the panel straight away.
+    if tabs_on:
+      schema[vol.Required(CONFIG_MAIN_DEFAULT_TAB, default=default_tab)] = selector.SelectSelector(
+        selector.SelectSelectorConfig(
+          options=list(PANEL_TABS),
+          translation_key="default_tab",
+          mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+      )
+
     return self.async_show_form(
       step_id="init",
       data_schema=vol.Schema({
-        vol.Required(
-          CONFIG_MAIN_SHOW_ACCOUNT_TAB,
-          # On by default. Somebody who has turned it off has a stored False, which this
-          # leaves alone - the default only decides for people who have never said.
-          default=current.get(CONFIG_MAIN_SHOW_ACCOUNT_TAB, True),
-        ): bool,
+        **schema,
         vol.Required(
           CONFIG_MAIN_POWER_PERKS_RELAY,
           default=current.get(CONFIG_MAIN_POWER_PERKS_RELAY, True),

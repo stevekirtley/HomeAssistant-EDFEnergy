@@ -56,6 +56,7 @@ from .billing import (
   referrals_query,
   transactions_query,
 )
+from .account_emails import EMAILS_PAGE_SIZE, email_query, emails_query, parse_email, parse_emails
 from .intelligent_dispatches import IntelligentDispatchItem, IntelligentDispatches
 from .intelligent_device_settings import IntelligentDeviceSettingPreferenceSchedule, IntelligentDeviceSettings
 
@@ -1035,39 +1036,6 @@ class EDFEnergyApiClient:
   async def async_opt_out_flextras(self, account_id: str):
     """Leave Flextras. Reversible - see async_register_flextras."""
     return await self._async_flextras_membership(account_id, 'opt-out')
-
-  async def async_get_saturday_reward_status(self, account_id: str):
-    """The Saturday reward draw: whether today's is open, and every Saturday entered so
-    far with its result and any prize. Parsing lives in api_client/saturday_reward.py."""
-    return await self._async_get_edf_rest_json(
-      f'https://edfenergy.com/support/cus-event/api/flextras/saturday-reward/{account_id}/status',
-      f'Saturday reward status for {account_id}',
-    )
-
-  async def async_enter_saturday_reward(self, account_id: str):
-    """Open today's door. No body; the reply carries the result straight away.
-
-    Raises on failure rather than returning None, so the panel can say the door did not
-    open rather than showing nothing and leaving the customer to wonder.
-    """
-    await self.async_refresh_token()
-    headers = {
-      'Authorization': self._graphql_token,
-      'Accept': 'application/json',
-      'Content-Type': 'application/json',
-    }
-    url = f'https://edfenergy.com/support/cus-event/api/flextras/saturday-reward/{account_id}/enter'
-    client = self._create_client_session()
-    async with client.post(url, headers=headers) as response:
-      body = await response.text()
-      if response.status not in (200, 201):
-        raise ApiException(
-          f'Opening the Saturday reward failed with HTTP {response.status}: {body[:500]}'
-        )
-      try:
-        return json.loads(body) if body else {}
-      except ValueError:
-        return {}
 
   async def async_get_flextras_booked_hours(self, account_id: str, property_id: str):
     """Fetch the Flextras hours screen, which carries the free hours the customer booked.
@@ -2400,6 +2368,24 @@ class EDFEnergyApiClient:
       "transactions",
     )
     return parse_transactions(response)
+
+  async def async_get_emails(self, account_id: str, first: int = EMAILS_PAGE_SIZE, cursor: str = None):
+    """A page of the emails EDF have sent the account, newest first, without the bodies."""
+    response = await self._async_graphql(
+      emails_query,
+      { "accountNumber": account_id, "first": first, "cursor": cursor },
+      "emails",
+    )
+    return parse_emails(response)
+
+  async def async_get_email(self, email_id: str):
+    """One sent email in full, by the event id the list gave for it.
+
+    The caller checks the id is an email's (is_email_event_id) before asking: `node(id:)`
+    will answer for any object on the account, and this only wants emails.
+    """
+    response = await self._async_graphql(email_query, { "id": email_id }, "email")
+    return parse_email(response)
 
   async def async_get_referrals(self, account_id: str, first: int = REFERRALS_PAGE_SIZE):
     """The referral scheme in force and everyone who has joined on the account's link.

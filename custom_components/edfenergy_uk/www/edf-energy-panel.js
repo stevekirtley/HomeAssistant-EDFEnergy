@@ -75,6 +75,17 @@
   // refreshes. The rest are fed from the websocket commands and sit still until asked.
   const LIVE_TABS = ['overview', 'charging'];
 
+  // Every tab, in the order the bar shows them. The ids are the values the backend stores for
+  // the tab the panel opens on (PANEL_TABS in const.py), so the two lists have to agree.
+  const TABS = [
+    ['overview', 'Overview'],
+    ['charging', 'Charging'],
+    ['usage', 'Usage'],
+    ['predictor', 'Predictor'],
+    ['perks', 'Perks'],
+    ['account', 'Account'],
+  ];
+
   const SHOW_SUNDAY_SAVER_CARD = false;
 
   function formatDateOnly(v) {
@@ -159,6 +170,25 @@
     return String(str)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;')
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // An email from EDF as a document for a sandboxed frame. The sandbox already stops scripts,
+  // forms and plugins; the policy below says the same again in case a browser is lax about
+  // sandboxing srcdoc, and the base makes every link open in a new tab rather than inside
+  // the frame. An email with no HTML part gets its text part, escaped.
+  function emailDocument(email) {
+    const guard = '<meta http-equiv="Content-Security-Policy" '
+      + 'content="script-src \'none\'; object-src \'none\'; form-action \'none\'">'
+      + '<base target="_blank">';
+    const html = email && typeof email.html === 'string' ? email.html : '';
+    if (html.trim()) {
+      // <head> or <head ...>, but not <header>.
+      const head = /<head(\s[^>]*)?>/i;
+      return head.test(html) ? html.replace(head, m => m + guard) : guard + html;
+    }
+    return `<!DOCTYPE html><html><head>${guard}<style>`
+      + 'body{font-family:sans-serif;white-space:pre-wrap;line-height:1.5;padding:16px;margin:0;color:#222;background:#fff}'
+      + `</style></head><body>${esc(email?.text || 'This email has no content to show.')}</body></html>`;
   }
 
   function overlapsStarted(start, end, started) {
@@ -508,34 +538,6 @@
     }
 
     /* ── Money, statements, ledger, referrals ── */
-    /* ── Advent Saturdays ── */
-    .advent-door {
-      margin: 4px 16px 14px; padding: 16px; border-radius: 10px; text-align: center;
-      background: linear-gradient(135deg, #b71c1c, #7f1010); color: #fff;
-    }
-    .advent-door .big { font-size: 2.2em; line-height: 1; }
-    .advent-door .msg { font-size: 0.92em; margin: 8px 0 12px; opacity: 0.92; }
-    .advent-door .btn-apply { background: #fff; color: #b71c1c; font-size: 0.95em; padding: 8px 18px; }
-    .advent-result { margin: 4px 16px 14px; padding: 14px 16px; border-radius: 10px; text-align: center;
-      background: var(--secondary-background-color, #f5f5f5); }
-    .advent-result .big { font-size: 1.8em; line-height: 1; }
-    .advent-result .headline { font-weight: 600; margin-top: 6px; }
-    .advent-result .msg { font-size: 0.86em; color: var(--secondary-text-color); margin-top: 4px; }
-    .prize { display: flex; gap: 14px; align-items: flex-start; padding: 12px 16px;
-      border-top: 1px solid var(--divider-color, #ececec); }
-    .prize img { width: 56px; height: 56px; border-radius: 8px; object-fit: contain; flex-shrink: 0;
-      background: #fff; }
-    .prize .main { flex: 1; min-width: 0; }
-    .prize .title { font-weight: 600; }
-    .prize .code-row { display: flex; gap: 8px; align-items: center; margin: 8px 0 6px; flex-wrap: wrap; }
-    .prize .code { font-family: monospace; font-size: 1.15em; letter-spacing: 0.12em; font-weight: 600;
-      background: rgba(127,127,127,0.12); border-radius: 6px; padding: 5px 10px; }
-    .prize .how { font-size: 0.82em; color: var(--secondary-text-color); line-height: 1.4; }
-    .advent-days { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
-    .advent-day { font-size: 0.78em; padding: 3px 9px; border-radius: 12px; white-space: nowrap;
-      background: var(--divider-color, #e0e0e0); color: var(--secondary-text-color); }
-    .advent-day.won { background: var(--label-badge-green, #3fae4a); color: #fff; }
-
     /* ── Power Perks Predictor ── */
     .predictor-head { display: flex; align-items: center; gap: 14px; padding: 14px 16px; flex-wrap: wrap; }
     .predictor-art { width: 112px; height: auto; flex-shrink: 0; border-radius: 8px; }
@@ -625,6 +627,30 @@
     }
     .load-more { padding: 10px 16px 14px; text-align: center; }
 
+    /* ── Email history ── */
+    .email-row {
+      display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box;
+      padding: 11px 16px; border: none; border-bottom: 1px solid var(--divider-color, #ececec);
+      background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+    }
+    .email-row:hover { background: var(--secondary-background-color, #f5f5f5); }
+    .email-row.open { background: rgba(61, 90, 254, 0.08); }
+    .email-row .main { flex: 1; min-width: 0; }
+    .email-row .title { font-weight: 500; word-break: break-word; }
+    .email-row .sub { font-size: 0.82em; color: var(--secondary-text-color); margin-top: 2px; }
+    .email-row .clip { font-size: 0.82em; color: var(--secondary-text-color); white-space: nowrap; }
+    .email-view { padding: 10px 16px 14px; border-bottom: 1px solid var(--divider-color, #ececec); }
+    .email-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+    .email-head .main { flex: 1; min-width: 0; }
+    .email-head .title { font-weight: 600; word-break: break-word; }
+    .email-head .sub { font-size: 0.82em; color: var(--secondary-text-color); margin-top: 2px; word-break: break-word; }
+    .email-attachments { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.88em; margin: 0 0 10px; }
+    .email-attachments a { color: var(--primary-color, #3d5afe); }
+    .email-frame {
+      display: block; width: 100%; height: 75vh; min-height: 420px; box-sizing: border-box;
+      border: 1px solid var(--divider-color, #e0e0e0); border-radius: 8px; background: #fff;
+    }
+
     /* ── Support ──
        Deliberately quiet: no colour, no badges, no artwork. It sits under everything
        else on the overview and should read as a footnote rather than an advert. */
@@ -701,6 +727,11 @@
       this._beta = null;
       this._betaLoading = false;
       this._activeTab = 'overview';
+      // Whether somebody has picked a tab since the panel opened. Until they have, the tab it
+      // opens on comes from the stored setting, which arrives a moment after the first draw;
+      // after they have, nothing moves them.
+      this._tabChosen = false;
+      this._defaultTabBusy = false;
       this._account = null;
       this._accountLoading = false;
       this._accountError = null;
@@ -723,6 +754,14 @@
       this._referrals = null;
       this._referralsLoading = false;
       this._referralsError = null;
+      // The emails EDF have sent. Headers when the account tab opens, a whole email only when
+      // one is opened, and only one held at a time - each is 50 KB or so of HTML.
+      this._emails = null;
+      this._emailsLoading = false;
+      this._emailsError = null;
+      this._emailOpenId = null;
+      this._emailDetail = null;
+      this._emailDetailError = null;
       // The support card's links, from support.json in the repository. null until asked
       // for; the panel's own list draws until then, and for good if the file is unreachable.
       this._support = null;
@@ -1888,6 +1927,7 @@
         this._beta = await this._hass.callWS({
           type: 'edf_energy/beta_features', account_id: accountId,
         });
+        if (!this._tabChosen && this._showAccountTab()) this._activeTab = this._defaultTab();
       } catch (e) {
         // An older backend than the panel, or an account it cannot match. Either way the
         // beta tab stays hidden rather than the whole panel failing to draw.
@@ -1912,6 +1952,13 @@
 
     _showAccountTab() {
       return this._beta !== null && this._beta.show_account_tab === true;
+    }
+
+    // The tab the panel opens on. Anything this panel does not have a tab for - a value from
+    // another release, or none at all - is the overview.
+    _defaultTab() {
+      const wanted = this._beta?.default_tab;
+      return TABS.some(([id]) => id === wanted) ? wanted : 'overview';
     }
 
     // Writes the same stored option as the Configure form, so the two always agree. Shown
@@ -1944,7 +1991,26 @@
                  </label>`
               : `<span class="pill-past">${on ? 'On' : 'Off'}</span>`}
           </div>
+          ${on ? this._renderDefaultTabRow(allowed) : ''}
         </div>`;
+    }
+
+    // Only with the tabs on: with them off there is one screen and nothing to open on.
+    _renderDefaultTabRow(allowed) {
+      const current = this._defaultTab();
+      const label = (TABS.find(([id]) => id === current) || TABS[0])[1];
+      return `
+          <div class="control-row">
+            <div class="control-label">
+              Open the panel on
+              <div class="control-sub">The tab you see first when you open EDF Energy, for everybody who opens it.</div>
+            </div>
+            ${allowed
+              ? `<select class="time-input" id="default-tab-select" ${this._defaultTabBusy ? 'disabled' : ''}>
+                   ${TABS.map(([id, name]) => `<option value="${id}"${id === current ? ' selected' : ''}>${name}</option>`).join('')}
+                 </select>`
+              : `<span class="pill-past">${esc(label)}</span>`}
+          </div>`;
     }
 
     // Ways to support the work, at the very foot of the overview and nowhere else.
@@ -2025,6 +2091,9 @@
       const previous = this._beta;
       this._beta = { ...this._beta, show_account_tab: enabled };
       if (!enabled) this._activeTab = 'overview';
+      // Turned on from the foot of the overview, so stay on the overview rather than jumping
+      // to the stored tab from under the switch that was just pressed.
+      this._tabChosen = true;
       this._render();
       try {
         await this._hass.callWS({ type: 'edf_energy/set_show_tabs', account_id: accountId, enabled });
@@ -2033,6 +2102,25 @@
         this._toast(e?.message || 'Could not change that');
       }
       this._tabsToggleBusy = false;
+      this._render();
+    }
+
+    async _setDefaultTab(tab) {
+      const accountId = this._findAccountId(this._hass);
+      if (!accountId || this._defaultTabBusy || !TABS.some(([id]) => id === tab)) return;
+      this._defaultTabBusy = true;
+      // As with the tabs switch: moved straight away, and put back if the write is refused.
+      // The tab on screen stays where it is - this is about next time.
+      const previous = this._beta;
+      this._beta = { ...this._beta, default_tab: tab };
+      this._render();
+      try {
+        await this._hass.callWS({ type: 'edf_energy/set_default_tab', account_id: accountId, tab });
+      } catch (e) {
+        this._beta = previous;
+        this._toast(e?.message || 'Could not change that');
+      }
+      this._defaultTabBusy = false;
       this._render();
     }
 
@@ -2244,15 +2332,9 @@
     // page it has always been: one screen, no chrome above it, nothing moved.
     _renderTabs() {
       if (!this._showAccountTab()) return '';
-      const tab = (id, label) => `
-        <button class="tab${this._activeTab === id ? ' active' : ''}" data-tab="${id}">${label}</button>`;
       return `<div class="tabs">
-        ${tab('overview', 'Overview')}
-        ${tab('charging', 'Charging')}
-        ${tab('usage', 'Usage')}
-        ${tab('predictor', 'Predictor')}
-        ${tab('perks', 'Perks')}
-        ${tab('account', 'Account')}
+        ${TABS.map(([id, label]) => `
+          <button class="tab${this._activeTab === id ? ' active' : ''}" data-tab="${id}">${label}</button>`).join('')}
       </div>`;
     }
 
@@ -2729,6 +2811,155 @@
         </div>`;
     }
 
+    // ── Email history ───────────────────────────────────────────────────────────
+    // Admin only, here and in the backend: the panel is open to every user, and these
+    // include password resets and support conversations.
+
+    _canSeeEmails() {
+      return this._beta?.can_change === true;
+    }
+
+    async _loadEmails(force = false) {
+      if (this._emailsLoading || (this._emails !== null && !force)) return;
+      const accountId = this._findAccountId(this._hass);
+      if (!accountId) return;
+      this._emailsLoading = true;
+      try {
+        this._emails = await this._hass.callWS({ type: 'edf_energy/emails', account_id: accountId });
+        this._emailsError = null;
+      } catch (e) {
+        this._emailsError = e?.message || 'Could not load the emails.';
+      }
+      this._emailsLoading = false;
+      this._render();
+    }
+
+    async _loadMoreEmails() {
+      const accountId = this._findAccountId(this._hass);
+      if (!accountId || this._emailsLoading || !this._emails?.has_more) return;
+      this._emailsLoading = true;
+      this._render();
+      try {
+        const page = await this._hass.callWS({
+          type: 'edf_energy/emails', account_id: accountId, cursor: this._emails.cursor,
+        });
+        this._emails = {
+          ...this._emails,
+          emails: [...(this._emails.emails || []), ...(page.emails || [])],
+          cursor: page.cursor,
+          has_more: page.has_more,
+        };
+      } catch (e) {
+        this._emailsError = e?.message || 'Could not load more emails.';
+      }
+      this._emailsLoading = false;
+      this._render();
+    }
+
+    // Opening the open one closes it. Only the newest request is shown, so clicking down
+    // the list quickly does not leave an older email on screen under a newer heading.
+    async _openEmail(id) {
+      if (this._emailOpenId === id) { this._closeEmail(); return; }
+      const accountId = this._findAccountId(this._hass);
+      if (!accountId) return;
+      this._emailOpenId = id;
+      this._emailDetail = null;
+      this._emailDetailError = null;
+      this._render();
+      try {
+        const email = await this._hass.callWS({ type: 'edf_energy/email', account_id: accountId, email_id: id });
+        if (this._emailOpenId !== id) return;
+        this._emailDetail = email;
+      } catch (e) {
+        if (this._emailOpenId !== id) return;
+        this._emailDetailError = e?.message || 'Could not open that email.';
+      }
+      this._render();
+    }
+
+    _closeEmail() {
+      this._emailOpenId = null;
+      this._emailDetail = null;
+      this._emailDetailError = null;
+      this._render();
+    }
+
+    _renderEmailView(header) {
+      const email = this._emailDetail;
+      if (this._emailDetailError)
+        return `<div class="email-view"><div class="notice warn" style="margin:0">${esc(this._emailDetailError)}</div></div>`;
+      if (!email)
+        return `<div class="email-view"><div class="empty">Opening&hellip;</div></div>`;
+
+      const sent = email.sent_at || header.sent_at;
+      const attachments = (email.attachments || []).filter(a => a && a.filename);
+      return `
+        <div class="email-view">
+          <div class="email-head">
+            <div class="main">
+              <div class="title">${esc(email.subject || header.subject || '(no subject)')}</div>
+              <div class="sub">
+                ${email.from ? `From ${esc(email.from)} &middot; ` : ''}${sent ? `${esc(formatDay(sent))}, ${esc(formatTime(sent))}` : ''}
+              </div>
+            </div>
+            <button class="btn-link" data-action="email-close">Close</button>
+          </div>
+          ${attachments.length ? `
+            <div class="email-attachments">
+              ${attachments.map(a => a.url
+                ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">&#x1F4CE; ${esc(a.filename)}</a>`
+                : `<span>&#x1F4CE; ${esc(a.filename)}</span>`).join('')}
+            </div>` : ''}
+          <iframe class="email-frame" title="${esc(email.subject || 'Email from EDF')}"
+            sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"
+            srcdoc="${esc(emailDocument(email))}"></iframe>
+        </div>`;
+    }
+
+    _renderEmailsCard() {
+      if (this._beta === null) return '';
+      const title = `
+        <div class="section-title" style="display:flex;align-items:center;gap:8px">
+          <span style="flex:1">Emails from EDF</span>
+          ${this._canSeeEmails() && Number.isFinite(this._emails?.total) ? `<span class="pill-past">${this._emails.total}</span>` : ''}
+          ${this._canSeeEmails() ? this._renderRefreshButton('emails') : ''}
+        </div>`;
+      if (!this._canSeeEmails())
+        return `<div class="card">${title}<div class="empty">Only an administrator can see the emails EDF have sent.</div></div>`;
+
+      const emails = this._emails?.emails || [];
+      return `
+        <div class="card">
+          ${title}
+          ${this._emailsError ? `<div class="notice warn">${esc(this._emailsError)}</div>` : ''}
+          ${this._emails === null
+            ? (this._emailsError ? '' : '<div class="empty">Loading emails&hellip;</div>')
+            : emails.length === 0
+              ? '<div class="empty">EDF have not sent this account any emails.</div>'
+              : emails.map(e => {
+                  const open = this._emailOpenId === e.id;
+                  return `
+                    <button class="email-row${open ? ' open' : ''}" data-email="${esc(e.id)}" aria-expanded="${open}">
+                      <div class="main">
+                        <div class="title">${esc(e.subject || '(no subject)')}</div>
+                        <div class="sub">${e.sent_at ? `${esc(formatDay(e.sent_at))}, ${esc(formatTime(e.sent_at))}` : ''}</div>
+                      </div>
+                      ${e.attachments ? `<span class="clip">&#x1F4CE; ${e.attachments}</span>` : ''}
+                    </button>
+                    ${open ? this._renderEmailView(e) : ''}`;
+                }).join('')
+          }
+          ${this._emails?.has_more
+            ? `<div class="load-more">
+                 <button class="btn-link" data-action="more-emails" ${this._emailsLoading ? 'disabled' : ''}>
+                   ${this._emailsLoading ? 'Loading&hellip;' : 'Older emails'}
+                 </button>
+               </div>`
+            : ''}
+          <div class="section-info">The emails EDF have sent you, newest first and as EDF sent them. They're fetched from EDF when you open this tab and aren't stored in Home Assistant. Links open in a new tab, and attachment links stop working after a while.</div>
+        </div>`;
+    }
+
     _renderRefundCard() {
       if (this._billing === null) return '';
       const refund = this._billing.refund || {};
@@ -2773,124 +3004,6 @@
                 </div>`).join('')}`
             : '<div class="empty">No refunds on this account.</div>'
           }
-        </div>`;
-    }
-
-    // ── Advent Saturdays ─────────────────────────────────────────────────────────
-    // EDF's December prize draw: one door a Saturday, opened with one call that says
-    // there and then whether it won. Fetched while the tab is open and never stored, as
-    // a prize code is as good as the prize to whoever reads it.
-
-    async _loadSaturdayReward(force = false) {
-      if (this._satLoading || (this._sat !== undefined && !force)) return;
-      const accountId = this._findAccountId(this._hass);
-      if (!accountId) return;
-      this._satLoading = true;
-      try {
-        this._sat = await this._hass.callWS({ type: 'edf_energy/saturday_reward', account_id: accountId });
-      } catch (e) {
-        // An older backend, or EDF not answering: no card rather than a broken one.
-        this._sat = null;
-      }
-      this._satLoading = false;
-      this._render();
-    }
-
-    async _openAdventDoor() {
-      const accountId = this._findAccountId(this._hass);
-      if (!accountId || this._satBusy) return;
-      this._satBusy = true;
-      this._render();
-      try {
-        const entry = await this._hass.callWS({ type: 'edf_energy/saturday_reward_enter', account_id: accountId });
-        this._satJustOpened = entry?.date || null;
-        // Re-read rather than patching the list by hand: EDF is the record, and the
-        // status carries the prize in full.
-        await this._loadSaturdayReward(true);
-      } catch (e) {
-        this._toast(e?.message || 'The door would not open - try again in the EDF app');
-      }
-      this._satBusy = false;
-      this._render();
-    }
-
-    _renderAdventCard() {
-      const sat = this._sat;
-      // Undefined until asked, null when the account has no draw (or it is over and EDF
-      // have taken the endpoint down). Either way the Perks tab carries on without it.
-      if (!sat) return '';
-      const entries = sat.entries || [];
-      if (!sat.today && entries.length === 0) return '';
-
-      const today = sat.today;
-      const todayEntry = sat.today_entry;
-      const wins = entries.filter(e => e.won && e.reward);
-      const closes = today?.closes_at && today.closes_at !== '23:59' ? ` until ${esc(today.closes_at)}` : ' all day';
-
-      let top = '';
-      if (sat.can_enter) {
-        top = `
-          <div class="advent-door">
-            <div class="big">&#x1F381;</div>
-            <div class="msg">Today's door is open${closes}. Every door is a prize draw - open it to see if you've won.</div>
-            <button class="btn-apply" data-action="advent-open" ${this._satBusy ? 'disabled' : ''}>
-              ${this._satBusy ? 'Opening&hellip;' : 'Open today\'s door'}
-            </button>
-          </div>`;
-      } else if (todayEntry) {
-        const fresh = this._satJustOpened === todayEntry.date;
-        top = todayEntry.won ? `
-          <div class="advent-result">
-            <div class="big">&#x1F389;</div>
-            <div class="headline">${fresh ? "You've won!" : "You won today"}</div>
-            <div class="msg">${esc(todayEntry.reward?.name || 'A prize')} - your code is below.</div>
-          </div>` : `
-          <div class="advent-result">
-            <div class="big">&#x1F328;&#xFE0F;</div>
-            <div class="headline">Not a winner this time</div>
-            <div class="msg">Today's door has been opened. Better luck next Saturday.</div>
-          </div>`;
-      } else {
-        top = `
-          <div class="advent-result">
-            <div class="big">&#x1F6AA;</div>
-            <div class="msg">Doors open on Saturdays. Come back then to open the next one.</div>
-          </div>`;
-      }
-
-      const prizes = wins.map(e => {
-        const r = e.reward;
-        const img = /^https:\/\//.test(r.image_url || '') ? `<img src="${esc(r.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
-        return `
-          <div class="prize">
-            ${img}
-            <div class="main">
-              <div class="title">${esc(r.name || 'Prize')}</div>
-              <div class="control-sub">Won ${esc(formatDay(e.date))}${r.expires_on ? ` &middot; use by ${esc(formatDay(r.expires_on))}` : ''}</div>
-              ${r.code ? `
-                <div class="code-row">
-                  <span class="code">${esc(r.code)}</span>
-                  <button class="btn-link" data-action="advent-copy" data-code="${esc(r.code)}">Copy code</button>
-                </div>` : ''}
-              ${r.instructions ? `<div class="how">${esc(r.instructions)}</div>` : ''}
-            </div>
-          </div>`;
-      }).join('');
-
-      const days = entries.length ? `
-        <div class="advent-days">
-          ${entries.map(e => `<span class="advent-day${e.won ? ' won' : ''}">${esc(formatDay(e.date))} &middot; ${e.won ? 'won' : 'no prize'}</span>`).join('')}
-        </div>` : '';
-
-      return `
-        <div class="card">
-          <div class="section-title" style="display:flex;align-items:center;gap:8px">
-            <span style="flex:1">&#x1F384; Advent Saturdays</span>
-            ${wins.length ? `<span class="pill-live">${wins.length} prize${wins.length === 1 ? '' : 's'}</span>` : ''}
-          </div>
-          ${top}
-          ${prizes ? `<div class="section-title" style="padding-top:4px">My prizes</div>${prizes}` : ''}
-          ${days ? `<div class="section-title" style="padding-top:8px">Doors opened</div>${days}` : ''}
         </div>`;
     }
 
@@ -3006,6 +3119,7 @@
         ${this._renderBillsCard()}
         ${this._renderTransactionsCard()}
         ${this._renderRefundCard()}
+        ${this._renderEmailsCard()}
         <div class="section-title" style="padding-top:4px">Tariffs &amp; meters</div>
         ${electricity.map(p => this._renderMeterPoint(p, false)).join('')}
         ${gas.map(p => this._renderMeterPoint(p, true)).join('')}
@@ -3149,7 +3263,6 @@
 
     _renderPerksView(dayFreeSessions) {
       return `
-        ${this._renderAdventCard()}
         ${this._renderPowerPerksFeedCard()}
         ${this._renderWorldCupCard()}
         ${this._renderFlextrasCard()}
@@ -3368,13 +3481,13 @@
         this._loadBilling();
         this._loadBills();
         this._loadTransactions();
+        if (this._canSeeEmails()) this._loadEmails();
       } else if (tab === 'usage') {
         // Reading a stored report, not asking EDF anything - the work was done when the
         // statistics were last filled in.
         this._loadConsumptionGaps();
       } else if (tab === 'perks') {
         this._loadReferrals();
-        this._loadSaturdayReward();
       } else if (tab === 'predictor') {
         // Only here: nothing fetches the predictor unless somebody opens its tab.
         this._loadPredictor();
@@ -3553,6 +3666,10 @@
         this._setShowTabs(e.target.checked);
       });
 
+      root.getElementById('default-tab-select')?.addEventListener('change', e => {
+        this._setDefaultTab(e.target.value);
+      });
+
       root.querySelectorAll('[data-dismiss]').forEach(btn => {
         btn.addEventListener('click', () => this._dismiss(btn.dataset.dismiss, btn.dataset.token));
       });
@@ -3561,6 +3678,7 @@
       root.querySelectorAll('.tab').forEach(btn => {
         btn.addEventListener('click', () => {
           this._activeTab = btn.dataset.tab;
+          this._tabChosen = true;
           this._render();
         });
       });
@@ -3572,6 +3690,7 @@
           if (target === 'bills') { this._bills = null; this._loadBills(true); }
           else if (target === 'transactions') { this._transactions = null; this._loadTransactions(true); }
           else if (target === 'referrals') { this._referrals = null; this._loadReferrals(true); }
+          else if (target === 'emails') { this._emails = null; this._loadEmails(true); }
           this._billing = null;
           this._loadBilling(true);
         });
@@ -3588,19 +3707,11 @@
 
       root.querySelector('[data-action="more-bills"]')?.addEventListener('click', () => this._loadMoreBills());
       root.querySelector('[data-action="more-transactions"]')?.addEventListener('click', () => this._loadMoreTransactions());
-
-      root.querySelector('[data-action="advent-open"]')?.addEventListener('click', () => this._openAdventDoor());
-
-      root.querySelectorAll('[data-action="advent-copy"]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          try {
-            await navigator.clipboard.writeText(btn.dataset.code);
-            this._toast('Code copied');
-          } catch (err) {
-            this._toast('Copy failed - select the code and copy it manually');
-          }
-        });
+      root.querySelector('[data-action="more-emails"]')?.addEventListener('click', () => this._loadMoreEmails());
+      root.querySelectorAll('[data-email]').forEach(btn => {
+        btn.addEventListener('click', () => this._openEmail(btn.dataset.email));
       });
+      root.querySelector('[data-action="email-close"]')?.addEventListener('click', () => this._closeEmail());
 
       root.querySelector('[data-action="copy-referral"]')?.addEventListener('click', async () => {
         const url = this._referrals?.scheme?.url;

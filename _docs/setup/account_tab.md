@@ -34,6 +34,21 @@ still reloads, as it always did.
     This writes integration configuration, so only an administrator can change it. Everyone
     else sees how it is set and is told why they cannot change it.
 
+## Choosing the tab it opens on
+
+The panel opens on the **Overview** unless you choose otherwise. With the tabs on, pick a
+different one under **Open the panel on**, just below the tabs switch at the foot of the
+Overview, or in **Configure** alongside **Show the dashboard tabs (beta)**. **Usage** is a
+good choice if you mostly open the panel to see what you've used.
+
+- It applies to everybody who opens the panel, and only an administrator can change it,
+  the same as the tabs switch.
+- It's only offered while the tabs are on. With them off there's one screen and nothing to
+  choose. Turning the tabs off keeps your choice for when you turn them back on.
+- In **Configure**, the choice appears once the tabs are on, so if you turn the tabs on
+  there, open **Configure** again to choose. The panel offers it straight away.
+- Like the tabs switch, changing it doesn't reload the integration.
+
 ## The tabs
 
 | Tab | What is on it |
@@ -43,7 +58,7 @@ still reloads, as it always did.
 | **Usage** | The consumption chart |
 | **Predictor** | Whether free electricity looks likely, from the Power Perks Predictor |
 | **Perks** | The schemes - World Cup, Flextras free hours, free electricity sessions - and your referrals |
-| **Account** | The money: balance, statements, transactions, refunds, and your tariffs and meters |
+| **Account** | The money: balance, statements, transactions and refunds, the emails EDF have sent you, and your tariffs and meters |
 
 Nothing was taken off the Overview to make room. The Charging and Perks tabs are cuts of
 the same cards, so a change in one place shows up in both.
@@ -118,6 +133,30 @@ EDF's eligibility flag is advice rather than a rule. On one account it read
 anyway, so it is shown as EDF give it rather than as the last word.
 
 Statuses seen so far run `REQUESTED` → `SUBMITTED` → `PAID`.
+
+### Emails from EDF
+
+Every email EDF have sent to the account, newest first: bills, plan changes, Direct Debit
+updates, referral news and so on. The list shows 20 at a time with the subject and when it
+was sent, and **Older emails** loads the next 20. Select one to read it as EDF sent it;
+select it again, or press **Close**, to put it away. Any attachment, such as the PDF of a
+statement, is linked above the email.
+
+!!! note "Administrators only"
+
+    The emails include password resets and replies to support requests, and the panel is
+    open to everybody in Home Assistant, so only an administrator can see them. Everybody
+    else is told so.
+
+!!! info "Emails are not stored"
+
+    The list is fetched from EDF when you open the Account tab, and a whole email only when
+    you select it. Nothing is cached, written to an entity or attribute, or kept in the
+    recorder. Attachment links are short-lived, like statement links, so select the email
+    again for a fresh one.
+
+Each email is shown in a sandboxed frame: it can't run scripts or submit forms, and its
+links open in a new tab. Its images load from EDF's servers, as they would in your mail app.
 
 ### Tariffs and meters
 

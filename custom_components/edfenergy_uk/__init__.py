@@ -56,7 +56,6 @@ from .coordinators.flextras_hours import (
   async_setup_flextras_hours_coordinator,
 )
 from .statistics import get_statistic_ids_to_remove
-from .api_client.saturday_reward import parse_saturday_entry, parse_saturday_reward_status
 from .intelligent import get_intelligent_features, mock_intelligent_devices
 from .config.tariff_comparison import async_migrate_tariff_comparison_config
 
@@ -79,6 +78,7 @@ from .statistics.meter_exchange import MeterWindowError, async_repair_meter_stat
 from .storage.intelligent_device import async_load_cached_intelligent_devices, async_save_cached_intelligent_devices
 from .storage.intelligent_dispatches import async_load_cached_intelligent_dispatches
 from .storage.intelligent_dispatches_history import IntelligentDispatchesHistory, async_load_cached_intelligent_dispatches_history
+from .api_client.account_emails import is_email_event_id
 from .api_client.intelligent_dispatches import IntelligentDispatches
 from .discovery import DiscoveryManager
 from .coordinators.intelligent_device import IntelligentDeviceCoordinatorResult, async_setup_intelligent_devices_coordinator
@@ -93,6 +93,9 @@ from .const import (
   CONFIG_MAIN_FAVOUR_DIRECT_DEBIT_RATES,
   CONFIG_KIND,
   CONFIG_MAIN_SHOW_ACCOUNT_TAB,
+  CONFIG_MAIN_DEFAULT_TAB,
+  PANEL_DEFAULT_TAB,
+  PANEL_TABS,
   CONFIG_KIND_ACCOUNT,
   CONFIG_KIND_ROLLING_TARGET_RATE,
   CONFIG_KIND_TARIFF_COMPARISON,
@@ -231,6 +234,7 @@ def websocket_beta_features(hass, connection, msg):
   # never touched it; an explicit False stays False.
   features = {
     "show_account_tab": True,
+    "default_tab": PANEL_DEFAULT_TAB,
     "power_perks_relay": True,
     "can_change": connection.user.is_admin,
   }
@@ -240,6 +244,10 @@ def websocket_beta_features(hass, connection, msg):
       if (entry.data.get(CONFIG_KIND) == CONFIG_KIND_ACCOUNT
           and entry.data.get(CONFIG_ACCOUNT_ID) == account_id):
         features["show_account_tab"] = entry.options.get(CONFIG_MAIN_SHOW_ACCOUNT_TAB, True) == True
+        # A value from a newer or older release that names a tab this panel does not have
+        # falls back to the overview rather than opening on nothing.
+        if entry.options.get(CONFIG_MAIN_DEFAULT_TAB) in PANEL_TABS:
+          features["default_tab"] = entry.options[CONFIG_MAIN_DEFAULT_TAB]
         features["power_perks_relay"] = relay_enabled(entry) == True
         break
 
@@ -271,6 +279,34 @@ async def websocket_set_show_tabs(hass, connection, msg):
         options = {**entry.options, CONFIG_MAIN_SHOW_ACCOUNT_TAB: msg["enabled"]}
         hass.config_entries.async_update_entry(entry, options=options)
         connection.send_result(msg["id"], {"show_account_tab": msg["enabled"]})
+        return
+
+  connection.send_error(msg["id"], "not_found", "Unknown account")
+
+@websocket_api.websocket_command({
+  vol.Required("type"): "edf_energy/set_default_tab",
+  vol.Required("account_id"): str,
+  vol.Required("tab"): vol.In(PANEL_TABS),
+})
+@websocket_api.async_response
+async def websocket_set_default_tab(hass, connection, msg):
+  """Choose which tab the panel opens on, from the panel.
+
+  The same stored option as the Configure form, and admin only for the same reason as the
+  tabs switch: it is configuration, and it applies to everybody who opens the panel.
+  """
+  if not connection.user.is_admin:
+    connection.send_error(msg["id"], "unauthorized", "Only an administrator can change this")
+    return
+
+  account_id = _account_id_for_panel(hass, msg["account_id"])
+  if account_id is not None:
+    for entry in hass.config_entries.async_entries(DOMAIN):
+      if (entry.data.get(CONFIG_KIND) == CONFIG_KIND_ACCOUNT
+          and entry.data.get(CONFIG_ACCOUNT_ID) == account_id):
+        options = {**entry.options, CONFIG_MAIN_DEFAULT_TAB: msg["tab"]}
+        hass.config_entries.async_update_entry(entry, options=options)
+        connection.send_result(msg["id"], {"default_tab": msg["tab"]})
         return
 
   connection.send_error(msg["id"], "not_found", "Unknown account")
@@ -881,37 +917,19 @@ async def websocket_referrals(hass, connection, msg):
 
 
 @websocket_api.websocket_command({
-  vol.Required("type"): "edf_energy/saturday_reward",
+  vol.Required("type"): "edf_energy/emails",
   vol.Required("account_id"): str,
+  vol.Optional("cursor"): vol.Any(str, None),
 })
 @websocket_api.async_response
-async def websocket_saturday_reward(hass, connection, msg):
-  """The Saturday reward draw and any prizes won.
+async def websocket_emails(hass, connection, msg):
+  """A page of the emails EDF have sent the account, headers only.
 
-  Fetched while the tab is open and never stored: a prize code is as good as cash to
-  whoever reads it, so it stays out of entities, attributes and the recorder.
+  Admin only. The panel is open to every user, and these include password resets and
+  support conversations, which are not for everybody in the house.
   """
-  account_id = _account_id_for_panel(hass, msg["account_id"])
-  client = _client_for_panel(hass, account_id) if account_id is not None else None
-  if client is None:
-    connection.send_error(msg["id"], "not_found", "Unknown account")
-    return
-
-  data = await client.async_get_saturday_reward_status(account_id)
-  # None covers both "no such scheme on this account" (404) and a failed fetch, and the
-  # panel hides the card either way.
-  connection.send_result(msg["id"], parse_saturday_reward_status(data))
-
-
-@websocket_api.websocket_command({
-  vol.Required("type"): "edf_energy/saturday_reward_enter",
-  vol.Required("account_id"): str,
-})
-@websocket_api.async_response
-async def websocket_saturday_reward_enter(hass, connection, msg):
-  """Open today's door. Admin only: it uses up the account's one go for the day."""
   if not connection.user.is_admin:
-    connection.send_error(msg["id"], "unauthorized", "Admin required")
+    connection.send_error(msg["id"], "unauthorized", "Only an administrator can see the emails")
     return
 
   account_id = _account_id_for_panel(hass, msg["account_id"])
@@ -921,16 +939,48 @@ async def websocket_saturday_reward_enter(hass, connection, msg):
     return
 
   try:
-    data = await client.async_enter_saturday_reward(account_id)
+    result = await client.async_get_emails(account_id, cursor=msg.get("cursor"))
   except ApiException as err:
-    connection.send_error(msg["id"], "enter_failed", str(err))
+    connection.send_error(msg["id"], "fetch_failed", str(err))
     return
 
-  entry = parse_saturday_entry((data or {}).get("entry"))
-  if entry is None:
-    connection.send_error(msg["id"], "enter_failed", "EDF did not say how the draw went")
+  connection.send_result(msg["id"], result or {"emails": [], "total": 0, "has_more": False, "cursor": None})
+
+
+@websocket_api.websocket_command({
+  vol.Required("type"): "edf_energy/email",
+  vol.Required("account_id"): str,
+  vol.Required("email_id"): str,
+})
+@websocket_api.async_response
+async def websocket_email(hass, connection, msg):
+  """One sent email in full, for the panel to show. Admin only, as the list is."""
+  if not connection.user.is_admin:
+    connection.send_error(msg["id"], "unauthorized", "Only an administrator can see the emails")
     return
-  connection.send_result(msg["id"], entry)
+
+  # Checked before anything is asked: the id goes into node(id:), which answers for any
+  # kind of object, and this command is only for emails.
+  if not is_email_event_id(msg["email_id"]):
+    connection.send_error(msg["id"], "invalid_id", "That is not an email")
+    return
+
+  account_id = _account_id_for_panel(hass, msg["account_id"])
+  client = _client_for_panel(hass, account_id) if account_id is not None else None
+  if client is None:
+    connection.send_error(msg["id"], "not_found", "Unknown account")
+    return
+
+  try:
+    result = await client.async_get_email(msg["email_id"])
+  except ApiException as err:
+    connection.send_error(msg["id"], "fetch_failed", str(err))
+    return
+
+  if result is None:
+    connection.send_error(msg["id"], "not_found", "EDF did not return that email")
+    return
+  connection.send_result(msg["id"], result)
 
 
 async def async_remove_config_entry_device(
@@ -1100,6 +1150,7 @@ async def async_setup_entry(hass, entry):
     websocket_api.async_register_command(hass, websocket_notices)
     websocket_api.async_register_command(hass, websocket_support_links)
     websocket_api.async_register_command(hass, websocket_set_show_tabs)
+    websocket_api.async_register_command(hass, websocket_set_default_tab)
     websocket_api.async_register_command(hass, websocket_predictor)
     websocket_api.async_register_command(hass, websocket_account_summary)
     websocket_api.async_register_command(hass, websocket_flextras_bookable_days)
@@ -1113,8 +1164,8 @@ async def async_setup_entry(hass, entry):
     websocket_api.async_register_command(hass, websocket_transactions)
     websocket_api.async_register_command(hass, websocket_refill_consumption_gaps)
     websocket_api.async_register_command(hass, websocket_referrals)
-    websocket_api.async_register_command(hass, websocket_saturday_reward)
-    websocket_api.async_register_command(hass, websocket_saturday_reward_enter)
+    websocket_api.async_register_command(hass, websocket_emails)
+    websocket_api.async_register_command(hass, websocket_email)
     websocket_api.async_register_command(hass, websocket_consumption_gaps)
     websocket_api.async_register_command(hass, websocket_free_promo_usage)
     www_dir = os.path.join(os.path.dirname(__file__), "www")
@@ -2028,7 +2079,7 @@ def _async_register_services(hass):
 # changing one does not need the entry rebuilt - and must not, now that the panel can
 # toggle one of them: a reload drops every entity for a moment, which is a heavy price for
 # a switch somebody is flicking to look at a layout.
-DISPLAY_ONLY_OPTIONS = frozenset({CONFIG_MAIN_SHOW_ACCOUNT_TAB})
+DISPLAY_ONLY_OPTIONS = frozenset({CONFIG_MAIN_SHOW_ACCOUNT_TAB, CONFIG_MAIN_DEFAULT_TAB})
 DATA_LAST_OPTIONS = "LAST_OPTIONS_{}"
 
 
