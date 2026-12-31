@@ -451,6 +451,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#choosing-the-tab-it-opens-on" class="md-nav__link">
+    <span class="md-ellipsis">
+      Choosing the tab it opens on
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-tabs" class="md-nav__link">
     <span class="md-ellipsis">
       The tabs
@@ -509,6 +518,15 @@
   <a href="#refunds" class="md-nav__link">
     <span class="md-ellipsis">
       Refunds
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#emails-from-edf" class="md-nav__link">
+    <span class="md-ellipsis">
+      Emails from EDF
     </span>
   </a>
   
@@ -1308,6 +1326,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#choosing-the-tab-it-opens-on" class="md-nav__link">
+    <span class="md-ellipsis">
+      Choosing the tab it opens on
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-tabs" class="md-nav__link">
     <span class="md-ellipsis">
       The tabs
@@ -1366,6 +1393,15 @@
   <a href="#refunds" class="md-nav__link">
     <span class="md-ellipsis">
       Refunds
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#emails-from-edf" class="md-nav__link">
+    <span class="md-ellipsis">
+      Emails from EDF
     </span>
   </a>
   
@@ -1493,6 +1529,20 @@ still reloads, as it always did.</p>
 <p>This writes integration configuration, so only an administrator can change it. Everyone
 else sees how it is set and is told why they cannot change it.</p>
 </div>
+<h2 id="choosing-the-tab-it-opens-on">Choosing the tab it opens on<a class="headerlink" href="#choosing-the-tab-it-opens-on" title="Permanent link">#</a></h2>
+<p>The panel opens on the <strong>Overview</strong> unless you choose otherwise. With the tabs on, pick a
+different one under <strong>Open the panel on</strong>, just below the tabs switch at the foot of the
+Overview, or in <strong>Configure</strong> alongside <strong>Show the dashboard tabs (beta)</strong>. <strong>Usage</strong> is a
+good choice if you mostly open the panel to see what you've used.</p>
+<ul>
+<li>It applies to everybody who opens the panel, and only an administrator can change it,
+  the same as the tabs switch.</li>
+<li>It's only offered while the tabs are on. With them off there's one screen and nothing to
+  choose. Turning the tabs off keeps your choice for when you turn them back on.</li>
+<li>In <strong>Configure</strong>, the choice appears once the tabs are on, so if you turn the tabs on
+  there, open <strong>Configure</strong> again to choose. The panel offers it straight away.</li>
+<li>Like the tabs switch, changing it doesn't reload the integration.</li>
+</ul>
 <h2 id="the-tabs">The tabs<a class="headerlink" href="#the-tabs" title="Permanent link">#</a></h2>
 <table>
 <thead>
@@ -1524,7 +1574,7 @@ else sees how it is set and is told why they cannot change it.</p>
 </tr>
 <tr>
 <td><strong>Account</strong></td>
-<td>The money: balance, statements, transactions, refunds, and your tariffs and meters</td>
+<td>The money: balance, statements, transactions and refunds, the emails EDF have sent you, and your tariffs and meters</td>
 </tr>
 </tbody>
 </table>
@@ -1586,6 +1636,27 @@ of a credit balance.</p>
 <code>HAS_NOT_GIVEN_READINGS_RECENTLY</code> while EDF went on to accept and pay two requests made
 anyway, so it is shown as EDF give it rather than as the last word.</p>
 <p>Statuses seen so far run <code>REQUESTED</code> → <code>SUBMITTED</code> → <code>PAID</code>.</p>
+<h3 id="emails-from-edf">Emails from EDF<a class="headerlink" href="#emails-from-edf" title="Permanent link">#</a></h3>
+<p>Every email EDF have sent to the account, newest first: bills, plan changes, Direct Debit
+updates, referral news and so on. The list shows 20 at a time with the subject and when it
+was sent, and <strong>Older emails</strong> loads the next 20. Select one to read it as EDF sent it;
+select it again, or press <strong>Close</strong>, to put it away. Any attachment, such as the PDF of a
+statement, is linked above the email.</p>
+<div class="admonition note">
+<p class="admonition-title">Administrators only</p>
+<p>The emails include password resets and replies to support requests, and the panel is
+open to everybody in Home Assistant, so only an administrator can see them. Everybody
+else is told so.</p>
+</div>
+<div class="admonition info">
+<p class="admonition-title">Emails are not stored</p>
+<p>The list is fetched from EDF when you open the Account tab, and a whole email only when
+you select it. Nothing is cached, written to an entity or attribute, or kept in the
+recorder. Attachment links are short-lived, like statement links, so select the email
+again for a fresh one.</p>
+</div>
+<p>Each email is shown in a sandboxed frame: it can't run scripts or submit forms, and its
+links open in a new tab. Its images load from EDF's servers, as they would in your mail app.</p>
 <h3 id="tariffs-and-meters">Tariffs and meters<a class="headerlink" href="#tariffs-and-meters" title="Permanent link">#</a></h3>
 <p>Every electricity and gas meter point on the account, with its MPAN or MPRN, meter serial,
 make and firmware, and whether EDF consider it smart.</p>
