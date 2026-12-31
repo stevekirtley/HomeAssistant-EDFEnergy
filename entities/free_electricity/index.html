@@ -1302,6 +1302,7 @@
 <p><code>sensor.edf_energy_{{ACCOUNT_ID}}_next_free_electricity_session_start</code></p>
 <p>When the current or next free electricity session starts, from any source. While a session is in progress this is that session's start; otherwise it is the start of the next one to come. <code>unknown</code> when nothing is scheduled.</p>
 <p>This is the sensor to build automations on when you want to prepare for a free window without caring which scheme is running it - for example, skipping an overnight paid charge when a free window starts within the next 24 hours.</p>
+<p>Sessions that run back to back count as one window. An overnight Power Perks window published as 23:00-00:00 and 00:00-06:00 reads as 23:00 to 06:00 all night, so the end doesn't jump from midnight to 06:00 as the day rolls over. A joined window keeps the code of its first part; if its parts come from different schemes, <code>source</code> lists them in time order, separated by commas.</p>
 <table>
 <thead>
 <tr>
@@ -1319,7 +1320,7 @@
 <tr>
 <td><code>source</code></td>
 <td><code>string</code></td>
-<td>Which scheme the session belongs to</td>
+<td>Which scheme the session belongs to, or schemes for back-to-back sessions from more than one</td>
 </tr>
 <tr>
 <td><code>start</code></td>
@@ -1349,12 +1350,13 @@
 <h2 id="free-electricity-session">Free Electricity Session<a class="headerlink" href="#free-electricity-session" title="Permanent link">#</a></h2>
 <p><code>calendar.edf_energy_{{ACCOUNT_ID}}_free_electricity_session</code></p>
 <p>A calendar of every known session, on while one is in progress. Sessions already finished today stay on the calendar until the day rolls over.</p>
+<p>Back-to-back sessions show as one event, the same as on the session sensors, so the calendar stays on through midnight during an overnight window instead of going off at 00:00.</p>
 <h2 id="free-electricity-now">Free Electricity Now<a class="headerlink" href="#free-electricity-now" title="Permanent link">#</a></h2>
 <p><code>binary_sensor.edf_energy_{{ACCOUNT_ID}}_free_electricity_now</code></p>
 <p>On while a free electricity session is in progress, from any source. It stays on across back-to-back sessions, such as an overnight Power Perks window that is split at midnight.</p>
 <h2 id="free-electricity-session-events">Free Electricity Session Events<a class="headerlink" href="#free-electricity-session-events" title="Permanent link">#</a></h2>
 <p><code>event.edf_energy_{{ACCOUNT_ID}}_free_electricity_session_events</code></p>
-<p>Fires whenever the set of sessions changes, and hourly as a heartbeat. Its <code>events</code> attribute lists today's and upcoming sessions in the same shape as the upstream Octopus Energy integration, so tools built for that, such as Predbat, work unchanged. <code>free_electricity_windows</code> carries the last 60 days of history for the panel.</p>
+<p>Fires whenever the set of sessions changes, and hourly as a heartbeat. Its <code>events</code> attribute lists today's and upcoming sessions in the same shape as the upstream Octopus Energy integration, so tools built for that, such as Predbat, work unchanged. Unlike the calendar and the session sensors it keeps back-to-back sessions apart, so an overnight window appears as its two halves either side of midnight; Predbat ignores a session that started before today's midnight. <code>free_electricity_windows</code> carries the last 60 days of history for the panel.</p>
 <h2 id="free-energy-event">Free Energy Event<a class="headerlink" href="#free-energy-event" title="Permanent link">#</a></h2>
 <p><code>sensor.edf_energy_{{ACCOUNT_ID}}_free_energy_event</code></p>
 <p>EDF's free energy events are one-off blocks of free electricity booked into a fixed slot. The first is Christmas 2026: eight free hours, as one of four slots (midnight to 8am or 8am to 4pm, on Christmas Day or Boxing Day), bookable in the app until 11:59pm on 23 December. The booked slot is published through the sessions feed above like any other free electricity, so the calendar, the session sensors and the session events all carry it, with <code>free_energy_event</code> as the source.</p>
