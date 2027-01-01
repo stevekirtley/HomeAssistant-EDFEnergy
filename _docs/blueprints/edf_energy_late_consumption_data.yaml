@@ -1,6 +1,6 @@
 blueprint:
   name: EDF Energy - Late Consumption Data
-  description: Automatically get an alert if consumption data isn't available within the specified timeframe as long as the data has been retrieved recently.
+  description: Alert when EDF readings are stale or when no first reading arrives after a switch-over grace period.
   domain: automation
   author: BottlecapDave (amended for EDF Energy by Steve Kirtley)
   input:
@@ -26,14 +26,30 @@ blueprint:
           custom_value: false
     alert_hours:
       name: Alert hours
-      description: The number of hours between now and the timestamp entity before the automation will trigger
-      default: 1
+      description: Hours since the newest EDF reading before alerting. The default allows for normal next-day publication.
+      default: 48
       selector:
         number:
           min: 1.0
           max: 720.0
           mode: slider
           step: 1.0
+    initial_grace_hours:
+      name: Initial grace hours
+      description: Hours to wait for the first reading if none has been received. Uses the switch-over time when supplied, otherwise when the entity was last updated.
+      default: 48
+      selector:
+        number:
+          min: 1.0
+          max: 720.0
+          mode: slider
+          step: 1.0
+    switch_over_at:
+      name: Switch-over time (optional)
+      description: An ISO 8601 date/time, for example 2027-01-01T00:00:00+00:00. Use this to keep the initial grace accurate across restarts.
+      default: ""
+      selector:
+        text:
     actions:
       name: Actions
       description: Notifications or similar to be run. {{message}} is an example message
@@ -42,30 +58,36 @@ blueprint:
 trigger_variables:
   previous_accumulative_consumption_entity: !input previous_accumulative_consumption_entity
   alert_hours: !input alert_hours
+  initial_grace_hours: !input initial_grace_hours
+  switch_over_at: !input switch_over_at
   energy_source: !input energy_source
 variables:
+  latest_reading: >
+    {%- set timestamp = state_attr(previous_accumulative_consumption_entity, 'latest_consumption_timestamp') -%}
+    {%- set charges = state_attr(previous_accumulative_consumption_entity, 'charges') -%}
+    {{- as_datetime(timestamp) if timestamp else (as_datetime(charges[-1]['end']) if charges else none) -}}
+  baseline: >
+    {%- set entity = states[previous_accumulative_consumption_entity] -%}
+    {{- as_datetime(switch_over_at) if switch_over_at else (entity.last_updated if entity else none) -}}
   hours_since: >
-    {% set charges = state_attr(previous_accumulative_consumption_entity, 'charges') %}
-    {% set latest_charge = charges[-1]["end"] if charges else None %}
-    {% if latest_charge %}
-    {{ ((now() - latest_charge).seconds / 3600) }}
+    {%- set reference = as_datetime(latest_reading) if latest_reading else as_datetime(baseline) -%}
+    {{- ((now() - reference).total_seconds() / 3600) if reference else none -}}
+  message: >
+    {% if latest_reading %}
+    {{ energy_source }} consumption data is running late. It was last available {{ hours_since | int }} hours ago.
     {% else %}
-    0
+    {{ energy_source }} consumption data has not arrived. EDF has supplied no readings after {{ hours_since | int }} hours.
     {% endif %}
-  message: '{{ energy_source }} consumption data is running late. It was last available {{ hours_since | int }} hours ago.'
 mode: queued
 max: 4
 trigger:
 - platform: template
   value_template: >
-    {% set charges = state_attr(previous_accumulative_consumption_entity, 'charges') %}
-    {% set latest_charge = charges[-1]["end"] if charges else None %}
-    {% if latest_charge %}
-    {% set hours_since = ((now() - latest_charge).seconds / 3600) %}
-    {% else %}
-    {% set hours_since = 0 %}
-    {% endif %}
-    {{ hours_since >= alert_hours }}
+    {%- if hours_since is not none -%}
+    {{- hours_since >= (alert_hours if latest_reading else initial_grace_hours) -}}
+    {%- else -%}
+    {{- false -}}
+    {%- endif -%}
 condition: []
 action:
 - choose: []

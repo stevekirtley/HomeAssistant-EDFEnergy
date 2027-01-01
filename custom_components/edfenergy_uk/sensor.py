@@ -44,6 +44,7 @@ from .diagnostics_entities.auth_token_expiry import EDFEnergyAuthTokenExpiry
 from .diagnostics_entities.gas_current_consumption_data_last_retrieved import EDFEnergyGasCurrentConsumptionDataLastRetrieved
 from .diagnostics_entities.electricity_rates_data_last_retrieved import EDFEnergyElectricityCurrentRatesDataLastRetrieved
 from .diagnostics_entities.electricity_previous_consumption_and_rates_data_last_retrieved import EDFEnergyElectricityPreviousConsumptionAndRatesDataLastRetrieved
+from .diagnostics_entities.consumption_readiness import EDFEnergyElectricityConsumptionReadiness, EDFEnergyGasConsumptionReadiness
 from .diagnostics_entities.electricity_standing_charge_data_last_retrieved import EDFEnergyElectricityCurrentStandingChargeDataLastRetrieved
 from .diagnostics_entities.intelligent_dispatches_data_last_retrieved import EDFEnergyIntelligentDispatchesDataLastRetrieved
 from .diagnostics_entities.intelligent_settings_data_last_retrieved import EDFEnergyIntelligentSettingsDataLastRetrieved
@@ -356,6 +357,7 @@ async def async_setup_default_sensors(hass: HomeAssistant, config, async_add_ent
           entities.append(EDFEnergyPreviousAccumulativeElectricityConsumption(hass, client, previous_consumption_coordinator, account_id, meter, point))
           entities.append(EDFEnergyPreviousAccumulativeElectricityCost(hass, previous_consumption_coordinator, meter, point))
           entities.append(EDFEnergyElectricityPreviousConsumptionAndRatesDataLastRetrieved(hass, previous_consumption_coordinator, meter, point))
+          entities.append(EDFEnergyElectricityConsumptionReadiness(hass, previous_consumption_coordinator, meter, point))
 
           # Create a peak override for each available peak type for our tariff
           total_unique_rates = await get_unique_electricity_rates(hass, client, electricity_tariff if debug_override is None or debug_override.tariff is None else debug_override.tariff)
@@ -421,6 +423,7 @@ async def async_setup_default_sensors(hass: HomeAssistant, config, async_add_ent
           entities.append(EDFEnergyPreviousAccumulativeGasConsumptionKwh(hass, previous_consumption_coordinator, meter, point, calorific_value))
           entities.append(EDFEnergyPreviousAccumulativeGasCost(hass, previous_consumption_coordinator, meter, point, calorific_value))
           entities.append(EDFEnergyGasPreviousConsumptionAndRatesDataLastRetrieved(hass, previous_consumption_coordinator, meter, point))
+          entities.append(EDFEnergyGasConsumptionReadiness(hass, previous_consumption_coordinator, meter, point))
 
           entity_ids_to_migrate.append({
             "old": f"edf_energy_gas_{serial_number}_{mprn}_previous_accumulative_consumption",

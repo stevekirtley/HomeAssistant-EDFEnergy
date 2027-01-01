@@ -65,6 +65,29 @@ This sensor states when the previous consumption and associated rate data was la
 | `next_refresh` | `datetime` | The timestamp of when the data will next be attempted to be retrieved |
 | `last_error` | `string` | The error that was raised to cause the last retrieval attempt to fail |
 
+## Consumption Readiness
+
+`sensor.edf_energy_electricity_{{METER_SERIAL_NUMBER}}_{{MPAN_NUMBER}}_consumption_readiness` or `sensor.edf_energy_gas_{{METER_SERIAL_NUMBER}}_{{MPRN_NUMBER}}_consumption_readiness`
+
+This diagnostic sensor is enabled by default for smart meters. It distinguishes waiting for the first EDF reading from a feed that has become stale or failed:
+
+| State | Meaning |
+|-------|---------|
+| `waiting_for_data` | No half-hourly readings have been received yet. This is normal immediately after switching supplier. |
+| `current` | The newest reading is less than 48 hours old. |
+| `stale` | The newest reading is at least 48 hours old. |
+| `api_error` | The latest request failed; any previous reading is still shown in the attributes. |
+
+| Attribute | Type | Description |
+|-----------|------|-------------|
+| `latest_reading` | `datetime` | End of the newest reading EDF supplied, including an incomplete day. |
+| `reading_age_hours` | `float` | Age of that reading in hours, or `None` while waiting. |
+| `last_checked` | `datetime` | Last time the integration checked for readings; it does not mean EDF returned data. |
+| `last_error` | `string` | Last API error, if present. |
+| `stale_after_hours` | `integer` | The threshold for `stale` (48 hours). |
+
+This reports historical EDF meter data, not live demand. For live usage, use a separate source such as your inverter or a CAD.
+
 ## Rates Data Last Retrieved
 
 `sensor.edf_energy_electricity_{{METER_SERIAL_NUMBER}}_{{MPAN_NUMBER}}_rates_data_last_retrieved` or `sensor.edf_energy_gas_{{METER_SERIAL_NUMBER}}_{{MPRN_NUMBER}}_rates_data_last_retrieved`

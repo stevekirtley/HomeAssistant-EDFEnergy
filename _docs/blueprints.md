@@ -26,7 +26,7 @@ This blueprint will fire a configured action when the consumption has 24 hours w
 
 [Install blueprint](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fstevekirtley%2FHomeAssistant-EDFEnergy%2Fblob%2Fdevelop%2F_docs%2Fblueprints%2Fedf_energy_late_consumption_data.yaml) | [Source](./blueprints/edf_energy_late_consumption_data.yaml)
 
-This blueprint will fire a configured action when the latest available consumption data is x hours old, where x is configured via the blueprint.
+This blueprint will fire a configured action when the latest EDF reading is older than the configured number of hours (48 by default). If EDF has never supplied a reading, it waits for a separate initial grace period (also 48 by default). Set the optional switch-over time to preserve that grace across Home Assistant restarts. The alert uses the newest reading even when it belongs to an incomplete day.
 
 ## Smart Charging
 
