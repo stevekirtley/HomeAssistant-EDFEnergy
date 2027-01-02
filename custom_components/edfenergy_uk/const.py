@@ -81,6 +81,12 @@ CONFIG_MAIN_SHOW_ACCOUNT_TAB = "show_account_tab_beta"
 CONFIG_MAIN_DEFAULT_TAB = "default_tab"
 PANEL_TABS = ("overview", "charging", "usage", "predictor", "perks", "account")
 PANEL_DEFAULT_TAB = "overview"
+# Referrals EDF still show as switching that the account holder has given up on. EDF keep
+# them in their own total until the switch completes or is cancelled, which can be never, so
+# the panel leaves out the ones ticked here. Stored by EDF's referral id in the account's
+# options so it survives updates, and capped so it cannot grow without end.
+CONFIG_MAIN_REFERRAL_WRITE_OFFS = "referral_write_offs"
+REFERRAL_WRITE_OFFS_MAX = 500
 CONFIG_MAIN_CHARGE_TARGET_PRESETS = "charge_target_presets"
 CONFIG_MAIN_READY_BY_PRESETS = "ready_by_presets"
 

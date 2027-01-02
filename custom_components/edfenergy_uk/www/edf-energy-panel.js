@@ -530,6 +530,13 @@
     }
     .row.cancelled .title, .row.cancelled .money { opacity: 0.55; }
     .row.cancelled .money { text-decoration: line-through; }
+    .row.written-off .title, .row.written-off .money { opacity: 0.55; }
+    .row.written-off .money { text-decoration: line-through; }
+    /* The write off button and the status pill drop to their own line on a phone rather
+       than squeezing the name down to a letter a line. */
+    .row.referral-row { flex-wrap: wrap; row-gap: 6px; }
+    .row.referral-row .main { flex: 1 1 150px; }
+    .row .referral-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
     .pill-upcoming {
       font-size: 0.72em; font-weight: 600; text-transform: uppercase;
       letter-spacing: 0.04em; padding: 2px 7px; border-radius: 10px;
@@ -754,6 +761,7 @@
       this._referrals = null;
       this._referralsLoading = false;
       this._referralsError = null;
+      this._referralWriteOffBusy = new Set();
       // The emails EDF have sent. Headers when the account tab opens, a whole email only when
       // one is opened, and only one held at a time - each is 50 KB or so of HTML.
       this._emails = null;
@@ -2677,6 +2685,28 @@
       this._render();
     }
 
+    async _setReferralWrittenOff(referralId, writtenOff) {
+      const accountId = this._findAccountId(this._hass);
+      const referral = this._referrals?.referrals?.find(r => String(r.id) === referralId);
+      if (!accountId || !referral || this._referralWriteOffBusy.has(referralId)) return;
+      this._referralWriteOffBusy.add(referralId);
+      // Moved straight away, and put back if the write is refused.
+      const previous = referral.written_off === true;
+      referral.written_off = writtenOff;
+      this._render();
+      try {
+        await this._hass.callWS({
+          type: 'edf_energy/set_referral_written_off',
+          account_id: accountId, referral_id: referralId, written_off: writtenOff,
+        });
+      } catch (e) {
+        referral.written_off = previous;
+        this._toast(e?.message || 'Could not change that');
+      }
+      this._referralWriteOffBusy.delete(referralId);
+      this._render();
+    }
+
     _renderRefreshButton(target) {
       return `<button class="btn-link" data-refresh="${target}">Refresh</button>`;
     }
@@ -3021,7 +3051,14 @@
       const cancelledList = referrals.filter(isCancelled);
       const live = referrals.filter(r => !isCancelled(r));
       const paidList = live.filter(isPaid);
-      const pendingList = live.filter(r => !isPaid(r));
+      // One the account holder has given up on - still switching as far as EDF are concerned,
+      // and in their total, but not expected to pay. Left out the same way as a cancelled
+      // one. The flag only counts while it is still pending: if it pays after all, or is
+      // cancelled, it lands with the others and the total corrects itself.
+      const isWrittenOff = r => r.written_off === true && !isCancelled(r) && !isPaid(r);
+      const writtenOffList = live.filter(isWrittenOff);
+      const pendingList = live.filter(r => !isPaid(r) && !isWrittenOff(r));
+      const canWriteOff = this._beta?.can_change === true;
       // EDF's own total is everything the link has earned, settled or not, so it is the two
       // figures added together rather than what has landed - any account with sign ups still
       // switching reads higher than what has been paid. The split only comes from the rows,
@@ -3029,8 +3066,9 @@
       const paidTotal = sumRewards(paidList);
       const expectedTotal = sumRewards(pendingList);
       const cancelledTotal = sumRewards(cancelledList);
+      const writtenOffTotal = sumRewards(writtenOffList);
       const schemeTotal = this._referrals?.total_earned != null
-        ? this._referrals.total_earned - cancelledTotal
+        ? this._referrals.total_earned - cancelledTotal - writtenOffTotal
         : null;
       const joined = (this._referrals?.total ?? referrals.length) - cancelledList.length;
 
@@ -3057,6 +3095,7 @@
                     <div class="sub split"><span>${money(paidTotal)} paid</span><span>${paidList.length}</span></div>
                     <div class="sub split"><span>${money(expectedTotal)} pending</span><span>${pendingList.length}</span></div>
                     ${cancelledList.length ? `<div class="sub split"><span>${money(cancelledTotal)} cancelled, not counted</span><span>${cancelledList.length}</span></div>` : ''}
+                    ${writtenOffList.length ? `<div class="sub split"><span>${money(writtenOffTotal)} written off, not counted</span><span>${writtenOffList.length}</span></div>` : ''}
                   </div>
                   ${scheme ? `
                     <div class="figure">
@@ -3078,21 +3117,29 @@
               ` : ''}
               ${referrals.length === 0
                 ? '<div class="empty">Nobody has joined on your link yet.</div>'
-                : referrals.map(r => `
-                    <div class="row${isCancelled(r) ? ' cancelled' : ''}">
+                : referrals.map(r => {
+                    const writtenOff = isWrittenOff(r);
+                    const canToggle = canWriteOff && r.id != null && !isCancelled(r) && !isPaid(r);
+                    return `
+                    <div class="row referral-row${isCancelled(r) ? ' cancelled' : writtenOff ? ' written-off' : ''}">
                       <div class="main">
                         <div class="title">${esc(r.name || 'Unnamed')}</div>
                         <div class="sub">
                           Joined ${esc(formatDay(r.joined))}
                           ${r.payment_date ? ` · paid ${esc(formatDay(r.payment_date))}` : ''}
+                          ${writtenOff ? ' · written off, not counted' : ''}
                         </div>
                       </div>
                       <div class="figure-right"><div class="money">${money(r.reward)}</div></div>
-                      <span class="${isCancelled(r) ? 'pill-cancelled' : (r.status || '').toLowerCase() === 'paid' ? 'pill-live' : 'pill-past'}">${esc(r.status || 'Pending')}</span>
-                    </div>`).join('')
+                      <div class="referral-actions">
+                        ${canToggle ? `<button class="btn-link" data-referral-write-off="${esc(String(r.id))}" data-written-off="${writtenOff ? '0' : '1'}" ${this._referralWriteOffBusy.has(String(r.id)) ? 'disabled' : ''}>${writtenOff ? 'Count it' : 'Write off'}</button>` : ''}
+                        <span class="${isCancelled(r) ? 'pill-cancelled' : (r.status || '').toLowerCase() === 'paid' ? 'pill-live' : 'pill-past'}">${esc(r.status || 'Pending')}</span>
+                      </div>
+                    </div>`;
+                  }).join('')
               }`
           }
-          <div class="section-info">Referral names come from EDF when this tab is open and are not stored in Home Assistant — there is no sensor or attribute holding them.</div>
+          <div class="section-info">Referral names come from EDF when this tab is open and are not stored in Home Assistant — there is no sensor or attribute holding them.${canWriteOff && pendingList.length + writtenOffList.length ? ' Write off a sign up that has been switching for far longer than usual to leave it out of the total; it counts again by itself if EDF pay it after all. Nothing is sent to EDF.' : ''}</div>
         </div>`;
     }
 
@@ -3712,6 +3759,10 @@
         btn.addEventListener('click', () => this._openEmail(btn.dataset.email));
       });
       root.querySelector('[data-action="email-close"]')?.addEventListener('click', () => this._closeEmail());
+
+      root.querySelectorAll('[data-referral-write-off]').forEach(btn => {
+        btn.addEventListener('click', () => this._setReferralWrittenOff(btn.dataset.referralWriteOff, btn.dataset.writtenOff === '1'));
+      });
 
       root.querySelector('[data-action="copy-referral"]')?.addEventListener('click', async () => {
         const url = this._referrals?.scheme?.url;

@@ -187,6 +187,16 @@ as they do in the app.
     rendered, and that is all - there is no sensor, no attribute and no recorder row holding
     them.
 
+The referral total is EDF's own figure, less any that were cancelled. EDF count a sign up that
+is still switching in their total, however long it has been stuck, so the total can include
+rewards that are never going to be paid. Most are paid within three weeks or so of joining.
+
+If one has been switching for months, an administrator can press **Write off** on it. It moves
+out of the pending figure and onto its own "written off, not counted" line, and the total drops
+by its reward. **Count it** puts it back. If EDF pay it after all, or cancel it, it counts as
+paid or cancelled by itself, so nothing needs undoing. Nothing is sent to EDF. The choice is
+saved with the integration's settings, so it survives updates and restarts.
+
 ## Usage
 
 One chart covering every meter on the account - electricity import, export and gas together

@@ -94,6 +94,8 @@ from .const import (
   CONFIG_KIND,
   CONFIG_MAIN_SHOW_ACCOUNT_TAB,
   CONFIG_MAIN_DEFAULT_TAB,
+  CONFIG_MAIN_REFERRAL_WRITE_OFFS,
+  REFERRAL_WRITE_OFFS_MAX,
   PANEL_DEFAULT_TAB,
   PANEL_TABS,
   CONFIG_KIND_ACCOUNT,
@@ -913,7 +915,67 @@ async def websocket_referrals(hass, connection, msg):
     connection.send_error(msg["id"], "fetch_failed", str(err))
     return
 
-  connection.send_result(msg["id"], result or {"referrals": [], "scheme": None, "total": 0})
+  result = result or {"referrals": [], "scheme": None, "total": 0}
+  written_off = set(_referral_write_offs(_account_entry_for_panel(hass, account_id)))
+  for referral in result.get("referrals") or []:
+    referral["written_off"] = referral.get("id") is not None and str(referral["id"]) in written_off
+
+  connection.send_result(msg["id"], result)
+
+
+def _account_entry_for_panel(hass, account_id: str):
+  """The account's config entry, for an account id already matched to one."""
+  for entry in hass.config_entries.async_entries(DOMAIN):
+    if (entry.data.get(CONFIG_KIND) == CONFIG_KIND_ACCOUNT
+        and entry.data.get(CONFIG_ACCOUNT_ID) == account_id):
+      return entry
+  return None
+
+
+def _referral_write_offs(entry) -> list:
+  """The referral ids written off on this account, oldest first, ignoring anything malformed."""
+  stored = entry.options.get(CONFIG_MAIN_REFERRAL_WRITE_OFFS) if entry is not None else None
+  if not isinstance(stored, list):
+    return []
+  return [value for value in stored if isinstance(value, str)]
+
+
+@websocket_api.websocket_command({
+  vol.Required("type"): "edf_energy/set_referral_written_off",
+  vol.Required("account_id"): str,
+  vol.Required("referral_id"): vol.All(str, vol.Match(r"^[A-Za-z0-9_-]{1,64}$")),
+  vol.Required("written_off"): bool,
+})
+@websocket_api.async_response
+async def websocket_set_referral_written_off(hass, connection, msg):
+  """Leave a referral that is never going to pay out of the referral total, or count it again.
+
+  EDF keep a switch that has stalled in their total for as long as it sits at "switch in
+  progress", so the total overstates what will be paid. Which ones to give up on is the
+  account holder's call, kept in the account's options so it lasts across updates. Nothing is
+  sent to EDF. It is configuration, so admin only, like the tabs switch.
+  """
+  if not connection.user.is_admin:
+    connection.send_error(msg["id"], "unauthorized", "Only an administrator can change this")
+    return
+
+  account_id = _account_id_for_panel(hass, msg["account_id"])
+  entry = _account_entry_for_panel(hass, account_id) if account_id is not None else None
+  if entry is None:
+    connection.send_error(msg["id"], "not_found", "Unknown account")
+    return
+
+  referral_id = msg["referral_id"]
+  ids = [value for value in _referral_write_offs(entry) if value != referral_id]
+  if msg["written_off"]:
+    # The oldest go first if the cap is ever reached - by then those referrals will long
+    # since have been paid or cancelled, and either way the flag no longer counts for them.
+    ids = (ids + [referral_id])[-REFERRAL_WRITE_OFFS_MAX:]
+
+  hass.config_entries.async_update_entry(
+    entry, options={**entry.options, CONFIG_MAIN_REFERRAL_WRITE_OFFS: ids},
+  )
+  connection.send_result(msg["id"], {"referral_id": referral_id, "written_off": msg["written_off"]})
 
 
 @websocket_api.websocket_command({
@@ -1164,6 +1226,7 @@ async def async_setup_entry(hass, entry):
     websocket_api.async_register_command(hass, websocket_transactions)
     websocket_api.async_register_command(hass, websocket_refill_consumption_gaps)
     websocket_api.async_register_command(hass, websocket_referrals)
+    websocket_api.async_register_command(hass, websocket_set_referral_written_off)
     websocket_api.async_register_command(hass, websocket_emails)
     websocket_api.async_register_command(hass, websocket_email)
     websocket_api.async_register_command(hass, websocket_consumption_gaps)
@@ -2079,7 +2142,9 @@ def _async_register_services(hass):
 # changing one does not need the entry rebuilt - and must not, now that the panel can
 # toggle one of them: a reload drops every entity for a moment, which is a heavy price for
 # a switch somebody is flicking to look at a layout.
-DISPLAY_ONLY_OPTIONS = frozenset({CONFIG_MAIN_SHOW_ACCOUNT_TAB, CONFIG_MAIN_DEFAULT_TAB})
+DISPLAY_ONLY_OPTIONS = frozenset({
+  CONFIG_MAIN_SHOW_ACCOUNT_TAB, CONFIG_MAIN_DEFAULT_TAB, CONFIG_MAIN_REFERRAL_WRITE_OFFS,
+})
 DATA_LAST_OPTIONS = "LAST_OPTIONS_{}"
 
 
